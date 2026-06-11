@@ -35,7 +35,7 @@ extends Resource
 ## per-layer overrides (any shader knob, "inner"/"outer"). Author new mixes
 ## in scenes/cloud_lab.tscn first.
 var cloud_layers: Array = [
-	{"type": "cumulus"},
+	{"type": "overcast"},
 	{"type": "cirrus", "coverage": 0.42},
 ]
 

@@ -155,7 +155,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_pitch = clampf(_pitch - event.relative.y * 0.004, -0.9, 1.4)
 	elif event is InputEventKey and event.pressed:
 		match event.keycode:
-			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 				_apply_type(event.keycode - KEY_1)
 			KEY_Q: _tweak("coverage", 0.04, 0.05, 1.0)
 			KEY_A: _tweak("coverage", -0.04, 0.05, 1.0)

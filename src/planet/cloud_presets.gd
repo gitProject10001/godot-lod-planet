@@ -46,6 +46,17 @@ const PRESETS := {
 		"streak": 1.0, "profile": Vector4(0.05, 0.20, 0.50, 0.95),
 		"light_absorb": 0.7,
 	},
+	# Dense broken overcast deck — user-authored in the cloud lab
+	# (2026-06-11, "nearly perfect"): heavy soft cumulus masses with
+	# strong edge erosion, barely any cell gating.
+	"overcast": {
+		"inner": 650.0, "outer": 1080.0,
+		"coverage": 0.93, "density_scale": 0.060,
+		"cell_freq": 0.00052, "weather_strength": 1.0,
+		"cell_strength": 0.10, "detail_strength": 2.0,
+		"streak": 1.0, "profile": Vector4(0.012, 0.075, 0.34, 0.96),
+		"light_absorb": 1.0,
+	},
 	# Wispy ice streaks combed by the wind (real: >7 km).
 	"cirrus": {
 		"inner": 1260.0, "outer": 1430.0,
@@ -57,7 +68,7 @@ const PRESETS := {
 	},
 }
 
-const ORDER := ["cumulus", "stratocumulus", "stratus", "altocumulus", "cirrus"]
+const ORDER := ["cumulus", "stratocumulus", "stratus", "altocumulus", "cirrus", "overcast"]
 
 
 static func get_preset(type_name: String) -> Dictionary:
