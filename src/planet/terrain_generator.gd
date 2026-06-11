@@ -63,16 +63,19 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	_continent.frequency = 1.0 / 5200.0
 	_continent.domain_warp_enabled = true
 	_continent.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
-	_continent.domain_warp_amplitude = 380.0
+	_continent.domain_warp_amplitude = 430.0   # product 0.77 — near the limit
 	_continent.domain_warp_frequency = 1.0 / 3600.0
 	_continent.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_NONE
 
+	# Post-fold-fix restoration: with the warp creases gone (the true spike
+	# source), the ridged field can carry real crag again — more octaves
+	# and gain than the hunt-era "melt everything" settings.
 	_mountain.seed = s + 101
 	_mountain.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_mountain.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	_mountain.fractal_octaves = 3      # fewer high-freq octaves: connected
-	_mountain.fractal_gain = 0.42      # ridgelines instead of needle chaos
-	_mountain.fractal_weighted_strength = 0.6  # damp detail ON crests
+	_mountain.fractal_octaves = 4
+	_mountain.fractal_gain = 0.50
+	_mountain.fractal_weighted_strength = 0.35
 	_mountain.frequency = 1.0 / 1500.0
 
 	# Orogenic belts: ranges form along elongated warped arcs (collision
@@ -171,7 +174,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 		# terrain lab pinned the global spike artifact to exactly this).
 		m = clampf(_mountain.get_noise_3dv(p) * 0.5 + 0.5, 0.0, 1.0)
 		m = m * m * (3.0 - 2.0 * m)
-		m = pow(m, 1.5) * (0.22 + 0.78 * belt)
+		m = pow(m, 1.8) * (0.22 + 0.78 * belt)
 
 	# Erosion approximation: carve dendritic drainage into the ranges.
 	# Where the |noise| channel fields cross zero we get connected winding
@@ -182,18 +185,16 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	var gully := 0.0
 	if stage >= 3:
 		var dv := absf(_drain_major.get_noise_3dv(p))
-		valley = 1.0 - smoothstep(0.0, 0.26, dv)
+		valley = 1.0 - smoothstep(0.0, 0.22, dv)
 		valley *= valley
 		var w_gully := 1.0 if spacing <= 0.1 \
 			else clampf((100.0 / spacing - 2.0) / 2.0, 0.0, 1.0)
 		if w_gully > 0.0:
 			var dg := absf(_drain_minor.get_noise_3dv(p))
-			# Wide, SHALLOW swales. Deep narrow gullies cut proportionally
-			# to mountain mass turn every high ridgeline into a comb of
-			# knife slots — visible exactly when LOD resolves them.
-			gully = 1.0 - smoothstep(0.0, 0.22, dg)
+			# Wide-ish shallow ravines (deep NARROW slots comb ridgelines).
+			gully = 1.0 - smoothstep(0.0, 0.18, dg)
 			gully *= gully * w_gully
-	var incision := clampf(valley * 0.70 + gully * 0.10, 0.0, 0.72)
+	var incision := clampf(valley * 0.70 + gully * 0.18, 0.0, 0.72)
 	var m_eroded := m * (1.0 - incision * (0.22 + 0.36 * m))
 	var mountain_h := m_eroded * max_h * smoothstep(0.06, 0.50, c)
 
@@ -239,8 +240,10 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 
 	if include_detail and stage >= 5:
 		var fdamp := 1.0 - e_flow * 0.85
-		# Detail amplitude peaks on MID slopes, ~0 on the steepest faces.
-		var m_mid := clampf(m * (1.0 - m) * 4.0, 0.0, 1.0)
+		# Detail amplitude peaks on MID slopes, with a moderate crag
+		# allowance back on the high peaks now the fold bug is gone.
+		var m_mid := clampf(m * (1.0 - m) * 4.0, 0.0, 1.0) \
+			+ 0.35 * smoothstep(0.55, 0.95, m)
 		# Per-layer Nyquist fade: a layer only contributes when the sample
 		# spacing resolves its wavelength (also skips its noise call).
 		var w_mi := 1.0
@@ -253,11 +256,11 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 		# Metre-scale roughness. Amplitudes MUST stay small: bumps displace
 		# radially, so on steep walls big bumps render as upward teeth.
 		if w_mi > 0.0:
-			h += _micro.get_noise_3dv(p) * (0.5 + 1.0 * m_mid) * land * fdamp * w_mi
+			h += _micro.get_noise_3dv(p) * (0.8 + 2.2 * m_mid) * land * fdamp * w_mi
 		if w_ro > 0.0:
-			h += _rock.get_noise_3dv(p) * (0.25 + 0.45 * m_mid) * land * fdamp * w_ro
+			h += _rock.get_noise_3dv(p) * (0.5 + 1.3 * m_mid) * land * fdamp * w_ro
 		if w_bo > 0.0:
-			h += _boulder.get_noise_3dv(p) * (0.15 + 0.30 * m_mid) * land * fdamp * w_bo
+			h += _boulder.get_noise_3dv(p) * (0.3 + 0.7 * m_mid) * land * fdamp * w_bo
 
 	# Real incision along the strongest waterlines.
 	h -= e_flow * e_flow * 9.0

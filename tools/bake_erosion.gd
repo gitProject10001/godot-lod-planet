@@ -31,7 +31,7 @@ const MAX_ERODE_STEP := 0.0025 # per droplet visit (~2 m): total erosion is
 # (deeper -> steeper -> more capacity) runs away without bounds.
 const MAX_SPEED := 6.0
 const MAX_CAPACITY := 0.35
-const MAX_DEEPEN := 0.10       # shallow gorges only: thermal diffusion needs
+const MAX_DEEPEN := 0.13       # shallow gorges only: thermal diffusion needs
                                # ~(depth/talus)^2/2 iterations to relax a
                                # wall, so deep narrow channels at this texel
                                # size survive as blade towers. Only safe
@@ -41,7 +41,7 @@ const MAX_DEEPEN := 0.10       # shallow gorges only: thermal diffusion needs
 const MAX_RAISE := 0.08        # deposition ceiling: droplets dying in the
                                # same minima otherwise stack 200 m towers
 
-const TALUS_DEG := 36.0        # angle of repose; thermal erosion enforces it
+const TALUS_DEG := 39.0        # angle of repose; thermal erosion enforces it
 const THERMAL_K := 0.5
 
 var grid_n := 384
@@ -338,7 +338,7 @@ func _init() -> void:
 	# 3x3 blur passes on the delta: bilinear mesh sampling renders any
 	# remaining single-texel wall as a needle pyramid; smoothing removes
 	# that artifact class while the 2-3 texel valleys survive.
-	for blur_pass in range(3):
+	for blur_pass in range(2):
 		var dblur := PackedFloat32Array()
 		dblur.resize(n * n)
 		for y in range(1, n - 1):
@@ -363,7 +363,7 @@ func _init() -> void:
 				var i := row + x
 				var avg := (delta[i - 1] + delta[i + 1]
 					+ delta[i - n] + delta[i + n]) * 0.25
-				if absf(delta[i] - avg) > 4.0:
+				if absf(delta[i] - avg) > 6.0:
 					sbuf[i] = delta[i] + (avg - delta[i]) * 0.6
 					changed += 1
 		delta = sbuf
