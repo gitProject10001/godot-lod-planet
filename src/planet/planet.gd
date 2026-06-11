@@ -35,6 +35,7 @@ var terrain_material: ShaderMaterial
 var ocean_material: ShaderMaterial
 var atmo_material: ShaderMaterial
 var cloud_material: ShaderMaterial
+var _cloud_layers: Array = []      # {mi, mat, mid radius} per deck
 
 
 func _init(p_cfg: PlanetConfig = null) -> void:
@@ -109,6 +110,20 @@ func _process(dt: float) -> void:
 			_update_lod(root, _last_cam_local)
 	_poll_builds()
 	_dispatch_builds()
+	_sort_cloud_priorities()
+
+
+## Transparent decks must draw far-to-near: give the layer nearest the
+## camera the highest priority (slots 0..1, under the atmosphere's 2/3).
+func _sort_cloud_priorities() -> void:
+	if _cloud_layers.size() < 2 or _focus == null:
+		return
+	var cam_r := (_focus.global_position - global_position).length()
+	var a: Dictionary = _cloud_layers[0]
+	var b: Dictionary = _cloud_layers[1]
+	var a_near: bool = absf(cam_r - a.mid) <= absf(cam_r - b.mid)
+	(a.mat as ShaderMaterial).render_priority = 1 if a_near else 0
+	(b.mat as ShaderMaterial).render_priority = 0 if a_near else 1
 
 
 func _exit_tree() -> void:
@@ -296,7 +311,9 @@ func _make_ocean() -> void:
 	nm.noise = wn
 	ocean_material.set_shader_parameter("wave_normals", nm)
 	ocean_material.set_shader_parameter("planet_radius", cfg.radius)
-	_make_shell("Ocean", cfg.radius, ocean_material, 0, 256, 128)
+	# Priority slots: ocean -1, cloud layers 0..1 (sorted per frame),
+	# atmosphere extinction 2, atmosphere inscatter 3.
+	_make_shell("Ocean", cfg.radius, ocean_material, -1, 256, 128)
 
 
 func _make_atmosphere() -> void:
@@ -324,22 +341,46 @@ func _make_atmosphere() -> void:
 
 
 func _make_clouds() -> void:
-	cloud_material = ShaderMaterial.new()
-	cloud_material.shader = CLOUDS_SHADER
+	var base := make_cloud_base_texture(cfg.terrain_seed)
+	var detail := make_cloud_detail_texture(cfg.terrain_seed)
+	for layer in cfg.cloud_layers:
+		var type_name: String = layer.get("type", "cumulus")
+		var mat := ShaderMaterial.new()
+		mat.shader = CLOUDS_SHADER
+		mat.set_shader_parameter("noise_base", base)
+		mat.set_shader_parameter("noise_detail", detail)
+		mat.set_shader_parameter("planet_radius", cfg.radius)
+		CloudPresets.apply(mat, type_name, cfg.radius, layer)
+		var preset := CloudPresets.get_preset(type_name)
+		var inner: float = layer.get("inner", preset.inner)
+		var outer: float = layer.get("outer", preset.outer)
+		var mi := _make_shell("Clouds_" + type_name,
+			(cfg.radius + outer) * 1.05, mat, 1, 64, 32)
+		_cloud_layers.append({
+			"mi": mi, "mat": mat, "mid": cfg.radius + (inner + outer) * 0.5,
+		})
+		if cloud_material == null:
+			cloud_material = mat
 
+
+## Shared by the cloud lab so previews use identical textures.
+static func make_cloud_base_texture(seed_v: int) -> NoiseTexture3D:
 	var base := NoiseTexture3D.new()
 	base.width = 128
 	base.height = 128
 	base.depth = 128
 	base.seamless = true
 	var bn := FastNoiseLite.new()
-	bn.seed = cfg.terrain_seed + 901
+	bn.seed = seed_v + 901
 	bn.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	bn.fractal_type = FastNoiseLite.FRACTAL_FBM
 	bn.fractal_octaves = 5
 	bn.frequency = 0.03
 	base.noise = bn
+	return base
 
+
+static func make_cloud_detail_texture(seed_v: int) -> NoiseTexture3D:
 	var detail := NoiseTexture3D.new()
 	detail.width = 64
 	detail.height = 64
@@ -347,19 +388,12 @@ func _make_clouds() -> void:
 	detail.seamless = true
 	detail.invert = true
 	var dn := FastNoiseLite.new()
-	dn.seed = cfg.terrain_seed + 902
+	dn.seed = seed_v + 902
 	dn.noise_type = FastNoiseLite.TYPE_CELLULAR
 	dn.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
 	dn.frequency = 0.09
 	detail.noise = dn
-
-	cloud_material.set_shader_parameter("noise_base", base)
-	cloud_material.set_shader_parameter("noise_detail", detail)
-	cloud_material.set_shader_parameter("planet_radius", cfg.radius)
-	cloud_material.set_shader_parameter("shell_inner", cfg.radius + cfg.cloud_inner)
-	cloud_material.set_shader_parameter("shell_outer", cfg.radius + cfg.cloud_outer)
-	cloud_material.set_shader_parameter("coverage", cfg.cloud_coverage)
-	_make_shell("Clouds", (cfg.radius + cfg.cloud_outer) * 1.05, cloud_material, 1, 64, 32)
+	return detail
 
 
 func _make_shell(shell_name: String, r: float, mat: ShaderMaterial,

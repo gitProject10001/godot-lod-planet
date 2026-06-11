@@ -24,6 +24,12 @@ uniform float cell_freq = 0.00052;     // cumulus cell clustering scale
 uniform vec3 wind = vec3(7.0, 0.0, 5.0);
 uniform float light_absorb = 1.0;
 uniform float max_march = 12000.0;
+// ---- cloud-TYPE recipe knobs (see CloudPresets; defaults = cumulus) ----
+uniform float weather_strength = 1.0;  // planetary bands/fronts gating
+uniform float cell_strength = 1.0;     // cumulus cell clustering amount
+uniform float detail_strength = 1.0;   // edge erosion (wispiness)
+uniform float streak = 1.0;            // along-wind anisotropy (cirrus >> 1)
+uniform vec4 profile = vec4(0.012, 0.075, 0.34, 0.96); // vertical shape
 
 const int STEPS = 54;
 const int LSTEPS = 5;
@@ -77,29 +83,40 @@ float cloud_density(vec3 p, float lod) {
 		vec3(dirp.x * 0.7, dirp.y * 2.4, dirp.z * 0.7) * 1.3 + wrp * 0.55 + drift * 2e-5).r;
 	float systems = texture(noise_base, dirp * 2.1 + wrp * 0.9 - drift * 3e-5).r;
 	float weather = bands * 0.45 + systems * 0.72;
-	float cov = coverage * smoothstep(0.30, 0.74, weather);
+	float cov = coverage * mix(1.0, smoothstep(0.30, 0.74, weather), weather_strength);
 
 	// --- mesoscale: cluster into cumulus cells with clear gaps between.
 	// NOTE: drift must be added in METRES before the frequency multiply —
 	// adding it in UV space made the cell pattern race ~800x too fast and
 	// clouds visibly formed/dissolved within seconds.
-	float cells = texture(noise_detail, (p + drift * 0.4) * cell_freq).r;
-	cov *= 0.45 + 0.75 * smoothstep(0.22, 0.80, cells);
+	if (cell_strength > 0.001) {
+		float cells = texture(noise_detail, (p + drift * 0.4) * cell_freq).r;
+		cov *= mix(1.0, 0.45 + 0.75 * smoothstep(0.22, 0.80, cells), cell_strength);
+	}
 	if (cov <= 0.01) {
 		return 0.0;
 	}
 
-	// --- per-cloud: crisp flat base, rounded billowy top
-	float prof = smoothstep(0.012, 0.075, h01) * (1.0 - smoothstep(0.34, 0.96, h01));
-	float base = texture(noise_base, (p + drift) * shape_freq).r;
+	// --- per-cloud: vertical profile from the type recipe (flat cumulus
+	// bases, thin stratus veils, top-heavy cirrus...)
+	float prof = smoothstep(profile.x, profile.y, h01)
+		* (1.0 - smoothstep(profile.z, profile.w, h01));
+	// Wind-aligned anisotropy: streak >> 1 combs the shape into cirrus
+	// filaments by compressing its frequency along the wind direction.
+	vec3 ps = p + drift;
+	if (streak > 1.001) {
+		vec3 wd = normalize(wind + vec3(1e-3));
+		ps -= wd * dot(ps, wd) * (1.0 - 1.0 / streak);
+	}
+	float base = texture(noise_base, ps * shape_freq).r;
 	float d = remap01(base * prof, 1.0 - cov, 1.0);
 	if (d <= 0.0) {
 		return 0.0;
 	}
-	if (lod < 0.5) {
+	if (lod < 0.5 && detail_strength > 0.001) {
 		// Edge erosion, stronger with height: solid bases, wispy tops.
 		float det = texture(noise_detail, (p + drift * 1.6) * detail_freq).r;
-		d = remap01(d, (1.0 - det) * mix(0.12, 0.48, h01), 1.0);
+		d = remap01(d, (1.0 - det) * mix(0.12, 0.48, h01) * detail_strength, 1.0);
 	}
 	return d * density_scale * (0.65 + 0.55 * h01);
 }

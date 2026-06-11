@@ -31,6 +31,14 @@ extends Resource
 @export var cloud_outer: float = 1080.0
 @export var cloud_coverage: float = 0.52
 
+## Cloud deck stack: each entry is a CloudPresets type name plus optional
+## per-layer overrides (any shader knob, "inner"/"outer"). Author new mixes
+## in scenes/cloud_lab.tscn first.
+var cloud_layers: Array = [
+	{"type": "cumulus"},
+	{"type": "cirrus", "coverage": 0.42},
+]
+
 
 var gm: float:
 	get:
