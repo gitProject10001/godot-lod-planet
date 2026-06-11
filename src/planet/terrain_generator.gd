@@ -39,6 +39,8 @@ var _drain_minor := FastNoiseLite.new()
 var _micro := FastNoiseLite.new()
 var _rock := FastNoiseLite.new()
 var _boulder := FastNoiseLite.new()
+var _crag := FastNoiseLite.new()
+var _litho := FastNoiseLite.new()
 
 
 func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
@@ -141,6 +143,22 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	_boulder.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_boulder.fractal_octaves = 2
 	_boulder.frequency = 1.0 / 4.2
+
+	# Localized crag: sharp ridged pinnacle relief, gated by the lithology
+	# mask below — jagged bedrock ZONES (like a real arete or cliff band),
+	# not crag everywhere.
+	_crag.seed = s + 1010
+	_crag.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_crag.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	_crag.fractal_octaves = 3
+	_crag.fractal_gain = 0.45
+	_crag.frequency = 1.0 / 48.0
+
+	_litho.seed = s + 1111
+	_litho.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_litho.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_litho.fractal_octaves = 2
+	_litho.frequency = 1.0 / 1100.0
 
 
 ## Height in metres relative to sea level for a unit direction (planet-local).
@@ -261,6 +279,17 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 			h += _rock.get_noise_3dv(p) * (0.5 + 1.3 * m_mid) * land * fdamp * w_ro
 		if w_bo > 0.0:
 			h += _boulder.get_noise_3dv(p) * (0.3 + 0.7 * m_mid) * land * fdamp * w_bo
+		# Crag zones: where the lithology field says "exposed bedrock" AND
+		# the ground is mountainous, add real pinnacle-scale ridged relief.
+		# Elsewhere this contributes nothing — grassy ridges stay walkable.
+		var w_cr := 1.0 if spacing <= 0.1 \
+			else clampf((48.0 / spacing - 2.0) / 2.0, 0.0, 1.0)
+		if w_cr > 0.0:
+			var zone := smoothstep(0.55, 0.80, _litho.get_noise_3dv(p) * 0.5 + 0.5) \
+				* smoothstep(0.30, 0.65, m)
+			if zone > 0.02:
+				var cr := _crag.get_noise_3dv(p) * 0.5 + 0.5
+				h += cr * 16.0 * zone * land * fdamp * w_cr
 
 	# Real incision along the strongest waterlines.
 	h -= e_flow * e_flow * 9.0
