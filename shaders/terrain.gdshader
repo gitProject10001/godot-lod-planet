@@ -1,0 +1,138 @@
+// Planet terrain: biome colouring by height/slope/latitude, hand-rolled
+// hemispheric ambient, and a custom light() that masks the directional sun
+// past the terminator (the engine light has no concept of the planet's own
+// shadow) and warms it near the horizon for sunrise/sunset.
+shader_type spatial;
+render_mode ambient_light_disabled;
+
+global uniform vec3 sun_dir;
+
+uniform float planet_radius = 6000.0;
+uniform float snow_base = 240.0;
+uniform sampler3D macro_noise : repeat_enable, filter_linear_mipmap;
+uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
+
+// Baked droplet-erosion data (R=flow, G=deposit, B=erosion, A=edge mask),
+// mapped with the same exponential map the baker and height function use.
+uniform bool erosion_on = false;
+uniform bool patch_tint = false;   // debug: magenta over the erosion patch (P key)
+uniform sampler2D erosion_tex : filter_linear, repeat_disable;
+uniform vec3 e_center = vec3(0.0, 1.0, 0.0);
+uniform vec3 e_t1 = vec3(1.0, 0.0, 0.0);
+uniform vec3 e_t2 = vec3(0.0, 0.0, 1.0);
+uniform float e_extent = 3000.0;
+
+uniform vec3 col_grass : source_color = vec3(0.207, 0.366, 0.166);
+uniform vec3 col_forest : source_color = vec3(0.105, 0.235, 0.112);
+uniform vec3 col_rock : source_color = vec3(0.412, 0.357, 0.302);
+uniform vec3 col_snow : source_color = vec3(0.924, 0.945, 0.980);
+uniform vec3 col_sand : source_color = vec3(0.690, 0.655, 0.470);
+uniform vec3 col_seabed : source_color = vec3(0.214, 0.236, 0.178);
+
+varying vec3 v_lpos;     // planet-local position (chunk node sits at planet origin)
+varying vec3 v_lnormal;  // planet-local normal
+
+void vertex() {
+	v_lpos = VERTEX;
+	v_lnormal = NORMAL;
+}
+
+void fragment() {
+	vec3 dir = normalize(v_lpos);
+	float h = length(v_lpos) - planet_radius;
+	vec3 n = normalize(v_lnormal);
+	float slope = 1.0 - clamp(dot(n, dir), 0.0, 1.0);
+	float lat = abs(dir.y);
+	float macro = texture(macro_noise, dir * 2.6).r;
+	float m2 = texture(macro_noise, v_lpos * 0.0045).r;
+
+	// Base vegetation, with darker forest patches in the lowlands.
+	vec3 col = mix(col_grass, col_forest,
+		smoothstep(0.38, 0.62, m2) * smoothstep(150.0, 30.0, h));
+	// Beach: a narrow ribbon hugging the waterline, not the whole lowland.
+	col = mix(col_sand, col, smoothstep(1.0, 4.0 + 2.5 * macro, h));
+	vec3 under = mix(col_sand * 0.85, col_seabed, smoothstep(-6.0, -45.0, h));
+	col = mix(under, col, smoothstep(-1.5, 1.5, h));
+	// Exposed rock on steep slopes and high ground.
+	float rockiness = max(smoothstep(0.24, 0.50, slope),
+		0.7 * smoothstep(170.0, 330.0, h));
+	col = mix(col, col_rock * (0.8 + 0.4 * macro), clamp(rockiness, 0.0, 1.0));
+	// Snow: by altitude, much lower near the poles, never on sheer cliffs.
+	float snow_line = snow_base + 90.0 * macro - 270.0 * smoothstep(0.55, 0.95, lat);
+	float snow = smoothstep(snow_line, snow_line + 55.0, h + 400.0 * smoothstep(0.86, 0.98, lat));
+	snow *= 1.0 - smoothstep(0.32, 0.55, slope);
+	col = mix(col, col_snow, clamp(snow, 0.0, 1.0));
+
+	float rough = mix(0.95, 0.6, snow);
+
+	// ---- baked hydraulic-erosion shading: the albedo follows the water's
+	// history, which is most of what makes eroded terrain read as real.
+	if (erosion_on) {
+		float ct = dot(dir, e_center);
+		float th = acos(clamp(ct, -1.0, 1.0));
+		float kk = th > 1e-5 ? th / sin(th) : 1.0;
+		vec2 uvm = vec2(dot(dir, e_t1), dot(dir, e_t2)) * kk * planet_radius;
+		vec2 euv = uvm / (2.0 * e_extent) + 0.5;
+		if (euv.x > 0.0 && euv.y > 0.0 && euv.x < 1.0 && euv.y < 1.0 && h > 0.5) {
+			vec4 e = texture(erosion_tex, euv);
+			if (patch_tint) {
+				col = mix(col, vec3(0.85, 0.10, 0.75), 0.35 * e.a);
+			}
+			// Sediment plains: lush, saturated growth on deposited soil.
+			col = mix(col, col_grass * vec3(0.80, 1.18, 0.62),
+				clamp(e.g * 1.3, 0.0, 1.0) * (1.0 - rockiness) * (1.0 - snow));
+			// Heavily eroded faces: stripped to rock and scree.
+			col = mix(col, col_rock * (0.62 + 0.55 * macro),
+				smoothstep(0.40, 0.95, e.b) * 0.75 * (1.0 - snow));
+			// Wet darkening around water lines.
+			float wet = smoothstep(0.14, 0.36, e.r);
+			col *= 1.0 - 0.30 * wet;
+			rough = mix(rough, 0.55, wet);
+			// Streams in the flow lines: turquoise on gentle reaches,
+			// whitewater where the channel is steep.
+			float stream = smoothstep(0.33, 0.50, e.r);
+			float steepness = smoothstep(0.22, 0.5, slope);
+			vec3 water_c = mix(vec3(0.13, 0.46, 0.45), vec3(0.78, 0.86, 0.88), steepness);
+			col = mix(col, water_c, stream * 0.9);
+			rough = mix(rough, 0.15, stream * (1.0 - steepness));
+		}
+	}
+
+	ALBEDO = col * (0.85 + 0.30 * macro);
+	ROUGHNESS = rough;
+
+	// ---- micro normal detail (triplanar), faded with distance so far
+	// terrain stays calm; breaks the smooth "plastic" shading up close.
+	float vdist = length(VERTEX);
+	float dstr = 0.55 * exp(-vdist / 1100.0);
+	if (dstr > 0.004) {
+		vec3 wn = normalize(v_lnormal);
+		vec3 aw = pow(abs(wn), vec3(4.0));
+		aw /= (aw.x + aw.y + aw.z);
+		vec3 pp = v_lpos / 6.5;
+		vec2 pert = (texture(detail_normal, pp.zy).rg * 2.0 - 1.0) * aw.x
+			+ (texture(detail_normal, pp.xz).rg * 2.0 - 1.0) * aw.y
+			+ (texture(detail_normal, pp.xy).rg * 2.0 - 1.0) * aw.z;
+		vec3 up_ref = abs(wn.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+		vec3 tgt = normalize(cross(wn, up_ref));
+		vec3 btg = cross(wn, tgt);
+		vec3 n2 = normalize(wn + (tgt * pert.x + btg * pert.y) * dstr);
+		NORMAL = normalize(mat3(VIEW_MATRIX) * n2);
+	}
+
+	// Hemispheric ambient: sky-bounce on the day side, faint starlight at night.
+	float day = smoothstep(-0.12, 0.18, dot(dir, sun_dir));
+	vec3 amb = mix(vec3(0.004, 0.005, 0.010), vec3(0.054, 0.070, 0.088), day);
+	EMISSION = ALBEDO * amb * (0.55 + 0.45 * clamp(dot(n, dir), 0.0, 1.0));
+}
+
+void light() {
+	vec3 dir = normalize(v_lpos);
+	float sun_h = dot(dir, sun_dir);
+	float geo = smoothstep(-0.04, 0.10, sun_h);
+	vec3 warm = mix(vec3(1.0, 0.42, 0.16), vec3(1.0), smoothstep(-0.02, 0.30, sun_h));
+	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	// No /PI: Godot's punctual lights fold it into energy semantics, and the
+	// atmosphere inscatter is balanced against engine-convention brightness.
+	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * warm * ndl * ATTENUATION * geo;
+}

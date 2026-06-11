@@ -1,0 +1,4 @@
+.godot/
+dev_shots/
+bake_log.txt
+*.tmp

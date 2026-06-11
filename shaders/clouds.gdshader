@@ -1,0 +1,223 @@
+// Volumetric "fluffy" clouds: raymarched spherical shell between
+// shell_inner and shell_outer. Density = seamless 3D fBm base shape,
+// coverage-eroded, edge-eroded by inverted Worley detail, with a vertical
+// profile (flat bottoms, billowy tops). Lighting = Beer's law march toward
+// the sun + Henyey-Greenstein phase (forward silver lining + soft backscatter).
+// Drawn before the atmosphere shell, which then applies aerial perspective.
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_front, depth_draw_never, depth_test_disabled;
+
+global uniform vec3 sun_dir;
+global uniform float sun_energy;
+
+uniform sampler2D depth_texture : hint_depth_texture, filter_nearest;
+uniform sampler3D noise_base : repeat_enable, filter_linear_mipmap;
+uniform sampler3D noise_detail : repeat_enable, filter_linear_mipmap;
+uniform float planet_radius = 6000.0;
+uniform float shell_inner = 6650.0;
+uniform float shell_outer = 7080.0;
+uniform float coverage = 0.52;
+uniform float density_scale = 0.020;
+uniform float shape_freq = 0.00115;
+uniform float detail_freq = 0.0072;
+uniform float cell_freq = 0.00052;     // cumulus cell clustering scale
+uniform vec3 wind = vec3(7.0, 0.0, 5.0);
+uniform float light_absorb = 1.0;
+uniform float max_march = 12000.0;
+
+const int STEPS = 54;
+const int LSTEPS = 5;
+
+varying vec3 v_world;
+
+void vertex() {
+	v_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+vec2 ray_sphere(vec3 ro, vec3 rd, float r) {
+	float b = dot(ro, rd);
+	float c = dot(ro, ro) - r * r;
+	float disc = b * b - c;
+	if (disc < 0.0) {
+		return vec2(1e12, -1e12);
+	}
+	float s = sqrt(disc);
+	return vec2(-b - s, -b + s);
+}
+
+float ign(vec2 px) {
+	return fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y));
+}
+
+float hg(float mu, float g) {
+	float g2 = g * g;
+	return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * mu, 1.5));
+}
+
+float remap01(float v, float lo, float hi) {
+	return clamp((v - lo) / max(hi - lo, 1e-4), 0.0, 1.0);
+}
+
+// Real cloud fields have structure at three scales: planetary weather
+// (zonal bands + swirling frontal systems), mesoscale cumulus clusters
+// (cellular, from convection), and per-cloud shape (flat condensation base,
+// billowy eroded top). Each level gates the next.
+float cloud_density(vec3 p, float lod) {
+	float r = length(p);
+	float h01 = (r - shell_inner) / (shell_outer - shell_inner);
+	if (h01 <= 0.0 || h01 >= 1.0) {
+		return 0.0;
+	}
+	vec3 drift = wind * TIME;
+	vec3 dirp = p / r;
+
+	// --- planetary weather: latitude bands warped into fronts and swirls
+	vec3 wrp = texture(noise_base, dirp * 1.15 + vec3(0.371)).rgb - 0.5;
+	float bands = texture(noise_base,
+		vec3(dirp.x * 0.7, dirp.y * 2.4, dirp.z * 0.7) * 1.3 + wrp * 0.55 + drift * 2e-5).r;
+	float systems = texture(noise_base, dirp * 2.1 + wrp * 0.9 - drift * 3e-5).r;
+	float weather = bands * 0.45 + systems * 0.72;
+	float cov = coverage * smoothstep(0.30, 0.74, weather);
+
+	// --- mesoscale: cluster into cumulus cells with clear gaps between.
+	// NOTE: drift must be added in METRES before the frequency multiply —
+	// adding it in UV space made the cell pattern race ~800x too fast and
+	// clouds visibly formed/dissolved within seconds.
+	float cells = texture(noise_detail, (p + drift * 0.4) * cell_freq).r;
+	cov *= 0.45 + 0.75 * smoothstep(0.22, 0.80, cells);
+	if (cov <= 0.01) {
+		return 0.0;
+	}
+
+	// --- per-cloud: crisp flat base, rounded billowy top
+	float prof = smoothstep(0.012, 0.075, h01) * (1.0 - smoothstep(0.34, 0.96, h01));
+	float base = texture(noise_base, (p + drift) * shape_freq).r;
+	float d = remap01(base * prof, 1.0 - cov, 1.0);
+	if (d <= 0.0) {
+		return 0.0;
+	}
+	if (lod < 0.5) {
+		// Edge erosion, stronger with height: solid bases, wispy tops.
+		float det = texture(noise_detail, (p + drift * 1.6) * detail_freq).r;
+		d = remap01(d, (1.0 - det) * mix(0.12, 0.48, h01), 1.0);
+	}
+	return d * density_scale * (0.65 + 0.55 * h01);
+}
+
+float light_march(vec3 p) {
+	float total = max(shell_outer - length(p), 60.0) + 140.0;
+	float seg = total / float(LSTEPS);
+	float od = 0.0;
+	vec3 q = p;
+	for (int i = 0; i < LSTEPS; i++) {
+		q += sun_dir * seg;
+		od += cloud_density(q, 1.0) * seg;
+	}
+	float beer = exp(-od * light_absorb);
+	float powder = 1.0 - exp(-od * light_absorb * 2.2);
+	return beer * (0.45 + 0.55 * powder);
+}
+
+void fragment() {
+	vec3 center = NODE_POSITION_WORLD;
+	vec3 ro = CAMERA_POSITION_WORLD - center;
+	vec3 rd = normalize(v_world - CAMERA_POSITION_WORLD);
+
+	vec2 to = ray_sphere(ro, rd, shell_outer);
+	if (to.y < 0.0) {
+		discard;
+	}
+	float end_g = to.y;
+	// Never march through the solid planet (ocean writes no depth).
+	vec2 t_pl = ray_sphere(ro, rd, planet_radius);
+	if (t_pl.x > 0.0) {
+		end_g = min(end_g, t_pl.x);
+	}
+	// Stop at scene geometry.
+	float draw = texture(depth_texture, SCREEN_UV).x;
+	if (draw > 1e-6) {
+		vec3 ndc = vec3(SCREEN_UV * 2.0 - 1.0, draw);
+		vec4 vp = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
+		vp.xyz /= vp.w;
+		end_g = min(end_g, length(vp.xyz));
+	}
+
+	// Shell traversal is up to TWO segments: a grazing ray can dip below
+	// the cloud base (clear air), re-enter the band beyond, and cross more
+	// clouds before leaving the outer sphere. Dropping that second segment
+	// makes distant decks past the cloud horizon vanish ("the ray exits
+	// the rendering space and is not counted").
+	float a_start = max(to.x, 0.0);
+	float a_end = end_g;
+	float b_start = 0.0;
+	float b_len = 0.0;
+	vec2 ti = ray_sphere(ro, rd, shell_inner);
+	if (ti.x <= 0.0 && ti.y > 0.0) {
+		a_start = max(a_start, ti.y);  // below the base, looking up
+	} else if (ti.x > a_start && ti.x < a_end) {
+		if (ti.y < end_g) {
+			b_start = ti.y;            // band beyond the dip
+			b_len = end_g - ti.y;
+		}
+		a_end = ti.x;                  // band before the dip
+	}
+	float a_len = max(a_end - a_start, 0.0);
+	if (a_len <= 0.0 && b_len <= 0.0) {
+		discard;
+	}
+	float start = a_start;             // for the distance haze fade below
+	float len = min(a_len + b_len, max_march);
+
+	float mu = dot(rd, sun_dir);
+	float phase = hg(mu, 0.42) * 0.9 + hg(mu, -0.18) * 0.45 + 0.18;
+	vec3 sun_col = vec3(1.0, 0.965, 0.90) * (sun_energy * 14.0);
+
+	// Sample distribution keyed on whether the camera is INSIDE the cloud
+	// band: inside -> quadratic spacing (fine near the nose; kills the
+	// in-layer stipple and clamp seam). Outside -> uniform across the slab.
+	// Keying on entry distance instead breaks the "just above the tops"
+	// case: the entry is near (-> quadratic) but the clouds are far along
+	// the grazing ray, and sparse far samples skip them entirely — distant
+	// decks vanish ("the rays don't reach me").
+	float rc = length(ro);
+	float kq = (1.0 - smoothstep(0.0, 250.0, rc - shell_outer))
+		* smoothstep(-250.0, 0.0, rc - shell_inner);
+	float jit = ign(FRAGCOORD.xy);
+	float trans = 1.0;
+	vec3 acc = vec3(0.0);
+	float d_prev = 0.0;
+	for (int i = 0; i < STEPS; i++) {
+		// Full-step jitter: anything less leaves the sampling shells
+		// spatially coherent -> visible banding/laminations at grazing
+		// angles where steps are widest.
+		float f = (float(i) + jit) / float(STEPS);
+		float d = len * mix(f, f * f, kq);
+		float seg = max(d - d_prev, 1e-3);
+		float dm = d - seg * 0.5;      // midpoint in cloud-path space
+		d_prev = d;
+		// Map combined cloud-path distance onto segment A then segment B
+		// (the gap below the base holds no cloud: zero path is exact).
+		float t = (dm <= a_len) ? (a_start + dm) : (b_start + (dm - a_len));
+		vec3 p = ro + rd * t;
+		float den = cloud_density(p, 0.0);
+		if (den > 1e-5) {
+			vec3 dirp = p / length(p);
+			float day = smoothstep(-0.10, 0.16, dot(dirp, sun_dir));
+			vec3 warm = mix(vec3(1.0, 0.55, 0.30), vec3(1.0), smoothstep(0.0, 0.28, dot(dirp, sun_dir)));
+			vec3 amb = mix(vec3(0.002, 0.003, 0.007), vec3(0.10, 0.13, 0.19), day);
+			vec3 li = sun_col * warm * light_march(p) * phase * day + amb;
+			float step_t = exp(-den * seg * light_absorb);
+			acc += li * trans * (1.0 - step_t);
+			trans *= step_t;
+			if (trans < 0.015) {
+				break;
+			}
+		}
+	}
+
+	float alpha = 1.0 - trans;
+	// Fade distant cloud decks into the atmosphere haze.
+	alpha *= exp(-max(start - 3000.0, 0.0) * 4.5e-5);
+	ALBEDO = acc / max(alpha, 1e-4);
+	ALPHA = clamp(alpha, 0.0, 1.0);
+}

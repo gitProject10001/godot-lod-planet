@@ -1,0 +1,257 @@
+class_name HUD
+extends Control
+## Flight/combat HUD, fully procedural (draw calls only, no assets).
+## Shows speed, altitude, throttle, air density (the atmo->space blend the
+## flight model uses), shield/hull, target markers with lead pips, the
+## orbital beacon objective and centre-screen game messages.
+
+const COL_MAIN := Color(0.55, 0.95, 1.0, 0.9)
+const COL_DIM := Color(0.55, 0.95, 1.0, 0.45)
+const COL_WARN := Color(1.0, 0.45, 0.3, 0.95)
+const COL_OK := Color(0.5, 1.0, 0.6, 0.9)
+
+var ship: Ship
+var planet: Planet
+var drones_getter: Callable
+var beacon: Node3D
+
+var _font: Font
+var _msg := ""
+var _msg_until := 0.0
+var _dmg_flash := 0.0
+var _help := false
+var _hint_until := 20.0
+
+
+func _ready() -> void:
+	_font = ThemeDB.fallback_font
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	GameState.phase_changed.connect(_on_phase)
+	GameState.drone_destroyed.connect(_on_drone_down)
+	if ship != null:
+		ship.damaged.connect(func(_a): _dmg_flash = 1.0)
+		ship.died.connect(func(): _set_msg("SHIP DESTROYED", 3.0))
+		ship.respawned.connect(func(): _set_msg("REDEPLOYED", 2.0))
+
+
+func _process(dt: float) -> void:
+	_dmg_flash = maxf(_dmg_flash - 1.6 * dt, 0.0)
+	_msg_until -= dt
+	_hint_until -= dt
+	if Input.is_key_pressed(KEY_TAB):
+		_help = true
+	elif _help:
+		_help = false
+	queue_redraw()
+
+
+func _set_msg(m: String, dur: float) -> void:
+	_msg = m
+	_msg_until = dur
+
+
+func _on_phase(phase: int) -> void:
+	match phase:
+		GameState.Phase.CLEARED:
+			_set_msg("AREA CLEAR — BURN FOR THE ORBITAL BEACON", 6.0)
+		GameState.Phase.COMPLETE:
+			_set_msg("", 0.0)
+
+
+func _on_drone_down(remaining: int) -> void:
+	if remaining > 0:
+		_set_msg("TARGET DESTROYED — %d REMAINING" % remaining, 2.0)
+
+
+func _draw() -> void:
+	if ship == null or planet == null:
+		return
+	var sz := size
+	var c := sz * 0.5
+	var cam := get_viewport().get_camera_3d()
+
+	_draw_crosshair(c)
+	_draw_prograde(cam)
+	_draw_flight_data(sz)
+	_draw_status_bars(sz)
+	_draw_targets(cam, sz)
+	_draw_beacon(cam)
+	_draw_messages(sz)
+	if _dmg_flash > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, sz), Color(1.0, 0.1, 0.1, 0.22 * _dmg_flash), false, 18.0)
+	if _help:
+		_draw_help(sz)
+	elif _hint_until > 0.0 and _hint_until < 19.0:
+		_text(Vector2(c.x - 110, sz.y - 18), "HOLD [TAB] FOR CONTROLS", 14, COL_DIM)
+
+
+func _draw_crosshair(c: Vector2) -> void:
+	# Dim while CTRL free-looking: the reticle no longer matches the guns.
+	var col := COL_MAIN
+	var cam := get_viewport().get_camera_3d()
+	if cam is ShipCamera and (cam as ShipCamera).is_free_looking():
+		col.a *= 0.25
+	draw_arc(c, 14.0, 0, TAU, 24, col, 1.5, true)
+	for a in [0.0, PI * 0.5, PI, PI * 1.5]:
+		var d := Vector2(cos(a), sin(a))
+		draw_line(c + d * 18.0, c + d * 26.0, col, 1.5, true)
+
+
+func _draw_prograde(cam: Camera3D) -> void:
+	var v := ship.velocity
+	if v.length() < 4.0 or cam == null:
+		return
+	var p := ship.global_position + v.normalized() * 220.0
+	if cam.is_position_behind(p):
+		return
+	var s := cam.unproject_position(p)
+	draw_arc(s, 7.0, 0, TAU, 16, COL_OK, 1.5, true)
+	draw_circle(s, 1.8, COL_OK)
+
+
+func _draw_flight_data(sz: Vector2) -> void:
+	var x := 28.0
+	var y := sz.y - 130.0
+	var spd := ship.velocity.length()
+	var agl := planet.altitude_above_terrain(ship.global_position)
+	var asl := (ship.global_position - planet.global_position).length() - planet.cfg.radius
+	var air := planet.air_density_at(ship.global_position)
+
+	_text(Vector2(x, y), "SPD  %6.0f m/s" % spd, 18, COL_MAIN)
+	_text(Vector2(x, y + 24), "AGL  %6.0f m" % agl, 16, COL_MAIN)
+	_text(Vector2(x, y + 44), "ASL  %6.0f m" % asl, 16, COL_DIM)
+	var mode := "SPACE" if air < 0.01 else "ATMO %3.0f%%" % (air * 100.0)
+	_text(Vector2(x, y + 66), mode, 16, COL_OK if air < 0.01 else COL_MAIN)
+
+	# Throttle bar
+	var bar := Rect2(x, y + 80, 150, 10)
+	draw_rect(bar, COL_DIM, false, 1.0)
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x * ship.throttle, bar.size.y)),
+		COL_WARN if ship.boosting else COL_MAIN)
+	_text(Vector2(x + 158, y + 90), "THR %3.0f%%%s" % [ship.throttle * 100.0,
+		"  BOOST" if ship.boosting else ""], 13, COL_DIM)
+
+
+func _draw_status_bars(sz: Vector2) -> void:
+	var x := sz.x - 240.0
+	var y := sz.y - 96.0
+	_bar(Vector2(x, y), 190, ship.shield / 100.0, Color(0.4, 0.75, 1.0, 0.9), "SHD")
+	_bar(Vector2(x, y + 26), 190, ship.hull / 100.0, COL_WARN if ship.hull < 35.0 else Color(0.8, 0.85, 0.9, 0.9), "HUL")
+	var assist_txt := "ASSIST ON [T]" if ship.assist else "DRIFT [T]"
+	_text(Vector2(x, y + 56), assist_txt, 14, COL_OK if ship.assist else COL_WARN)
+
+
+func _bar(pos: Vector2, w: float, frac: float, col: Color, label: String) -> void:
+	_text(pos + Vector2(0, 10), label, 13, COL_DIM)
+	var r := Rect2(pos + Vector2(38, 0), Vector2(w - 38, 12))
+	draw_rect(r, COL_DIM, false, 1.0)
+	draw_rect(Rect2(r.position + Vector2(1, 1),
+		Vector2((r.size.x - 2) * clampf(frac, 0, 1), r.size.y - 2)), col)
+
+
+func _draw_targets(cam: Camera3D, sz: Vector2) -> void:
+	var drones: Array = drones_getter.call() if drones_getter.is_valid() else []
+	_text(Vector2(sz.x - 240, 36), "TARGETS  %d / %d" %
+		[GameState.drones_total - GameState.drones_killed, GameState.drones_total],
+		16, COL_WARN if GameState.phase == GameState.Phase.COMBAT else COL_OK)
+	if cam == null:
+		return
+	var nearest: Drone = null
+	var nearest_d := 1e9
+	for d in drones:
+		if not d.alive:
+			continue
+		var dist := ship.global_position.distance_to(d.global_position)
+		if dist < nearest_d:
+			nearest_d = dist
+			nearest = d
+		if dist < 2600.0 and not cam.is_position_behind(d.global_position):
+			var s := cam.unproject_position(d.global_position)
+			_diamond(s, 9.0, COL_WARN, 1.4)
+			_text(s + Vector2(12, 4), "%0.0f m" % dist, 12, COL_WARN)
+	# Lead pip: where to aim so player bolts intercept the nearest target.
+	if nearest != null and nearest_d < 1200.0:
+		var t := nearest_d / Ship.BOLT_SPEED
+		var aim := nearest.global_position + _drone_vel(nearest) * t - ship.velocity * t
+		if not cam.is_position_behind(aim):
+			var sp := cam.unproject_position(aim)
+			draw_arc(sp, 5.0, 0, TAU, 12, COL_WARN, 1.4, true)
+
+
+func _drone_vel(d: Drone) -> Vector3:
+	# Tangential orbit velocity estimate (matches Drone._physics_process).
+	var center: Vector3 = d.planet.global_position + d.anchor_dir * (d.planet.cfg.radius + d.altitude)
+	var radial: Vector3 = d.global_position - center
+	var tangent: Vector3 = d.anchor_dir.cross(radial)
+	if tangent.length_squared() < 1e-6:
+		return Vector3.ZERO
+	return tangent.normalized() * d.speed
+
+
+func _draw_beacon(cam: Camera3D) -> void:
+	if beacon == null or cam == null or GameState.phase == GameState.Phase.COMBAT:
+		return
+	var p := beacon.global_position
+	var dist := ship.global_position.distance_to(p)
+	if cam.is_position_behind(p):
+		var sz := size
+		_text(Vector2(sz.x * 0.5 - 80, 70), "BEACON BEHIND  %0.1f km" % (dist / 1000.0), 14, COL_OK)
+		return
+	var s := cam.unproject_position(p)
+	_diamond(s, 13.0, COL_OK, 1.8)
+	_text(s + Vector2(16, 5), "BEACON %0.1f km" % (dist / 1000.0), 13, COL_OK)
+
+
+func _draw_messages(sz: Vector2) -> void:
+	var c := sz * 0.5
+	if GameState.phase == GameState.Phase.COMPLETE:
+		_text_centered(Vector2(c.x, c.y - 70), "ORBIT ACHIEVED — DEMO COMPLETE", 30, COL_OK)
+		_text_centered(Vector2(c.x, c.y - 38), "drones destroyed: %d   deaths: %d" %
+			[GameState.drones_killed, GameState.deaths], 16, COL_MAIN)
+		return
+	if not ship.alive:
+		_text_centered(Vector2(c.x, c.y - 60), "SHIP DESTROYED", 28, COL_WARN)
+		_text_centered(Vector2(c.x, c.y - 32), "respawning…  [R] to skip", 15, COL_DIM)
+	elif _msg_until > 0.0 and _msg != "":
+		_text_centered(Vector2(c.x, c.y - 80), _msg, 20, COL_MAIN)
+
+
+func _draw_help(sz: Vector2) -> void:
+	var lines := [
+		"MOUSE        pitch / yaw        (click to capture, ESC to release)",
+		"CTRL+MOUSE   free-look around the ship (releases back to chase)",
+		"Q / E        roll",
+		"A / D        hard yaw",
+		"W / S        throttle up / down       X  cut throttle",
+		"SHIFT        boost                    SPACE  retro-brake",
+		"LMB          fire cannons",
+		"T            flight assist <-> drift (Newtonian)",
+		"R            respawn when destroyed",
+		"",
+		"Destroy all drones, then climb to the orbital beacon.",
+		"Air density fades with altitude — past ~%d m you are in vacuum." % int(planet.cfg.atmo_height),
+	]
+	var w := 640.0
+	var h := lines.size() * 22.0 + 40.0
+	var tl := (sz - Vector2(w, h)) * 0.5
+	draw_rect(Rect2(tl, Vector2(w, h)), Color(0.02, 0.05, 0.09, 0.88))
+	draw_rect(Rect2(tl, Vector2(w, h)), COL_DIM, false, 1.0)
+	for i in range(lines.size()):
+		_text(tl + Vector2(24, 32 + i * 22.0), lines[i], 14, COL_MAIN)
+
+
+func _diamond(s: Vector2, r: float, col: Color, width: float) -> void:
+	var pts := PackedVector2Array([
+		s + Vector2(0, -r), s + Vector2(r, 0), s + Vector2(0, r), s + Vector2(-r, 0), s + Vector2(0, -r),
+	])
+	draw_polyline(pts, col, width, true)
+
+
+func _text(pos: Vector2, txt: String, fsize: int, col: Color) -> void:
+	draw_string(_font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
+
+
+func _text_centered(pos: Vector2, txt: String, fsize: int, col: Color) -> void:
+	var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize).x
+	draw_string(_font, pos - Vector2(w * 0.5, 0), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)

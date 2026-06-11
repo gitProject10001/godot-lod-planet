@@ -1,0 +1,354 @@
+extends Node3D
+## World assembly: builds the universe tree, places the player on a scenic
+## coastal spot, scatters combat drones, parks the objective beacon in orbit
+## and wires the floating-origin system. Also drives the sun and the global
+## shader parameters, and configures dev-probe verification scenarios.
+##
+## Scene tree:
+##   Main
+##   ├── Sun (DirectionalLight3D)         — orientation only, never shifted
+##   ├── WorldEnvironment                 — starfield sky, tonemap, glow
+##   ├── Universe (Node3D)                — everything the origin rebase moves
+##   │   ├── Planet  ├── Ship  ├── ShipCamera  ├── ProjectilePool
+##   │   ├── Drone xN  └── Beacon
+##   └── CanvasLayer/HUD
+
+const STARFIELD := preload("res://shaders/starfield.gdshader")
+
+var universe: Node3D
+var planet: Planet
+var ship: Ship
+var cam: ShipCamera
+var pool: ProjectilePool
+var sun: DirectionalLight3D
+var beacon: Beacon
+var origin: FloatingOrigin
+var drones: Array = []
+
+var _spawn_dir := Vector3.UP
+var _sun_rotates := true
+var _tint_patch := false
+
+
+func _ready() -> void:
+	print("[boot] main ready")
+	universe = Node3D.new()
+	universe.name = "Universe"
+	add_child(universe)
+
+	planet = Planet.new()
+	planet.name = "Planet"
+	universe.add_child(planet)
+	print("[boot] planet added")
+
+	# The erosion bake is centred on the spawn site; once baked, the patch
+	# itself defines the site so the two can never drift apart.
+	if planet.gen.patch != null:
+		_spawn_dir = planet.gen.patch.center
+	else:
+		_spawn_dir = planet.gen.find_spawn_site()
+	print("[boot] spawn site: ", _spawn_dir, "  erosion patch: ", planet.gen.patch != null)
+	_setup_sun()
+	_setup_environment()
+
+	ship = Ship.new()
+	ship.name = "Ship"
+	ship.planet = planet
+	universe.add_child(ship)
+	_place_ship_at_spawn()
+
+	cam = ShipCamera.new()
+	cam.name = "ShipCamera"
+	cam.target = ship
+	universe.add_child(cam)
+	cam.snap()
+	ship.camera = cam
+	planet.set_focus(cam)
+
+	pool = ProjectilePool.new()
+	pool.name = "Bolts"
+	pool.planet = planet
+	pool.ship = ship
+	pool.get_drones = func() -> Array: return drones
+	universe.add_child(pool)
+	ship.pool = pool
+	ship.damaged.connect(func(_a): cam.kick(0.8))
+	ship.fired.connect(func(): cam.kick(0.06))
+
+	_spawn_drones()
+	_spawn_beacon()
+
+	origin = FloatingOrigin.new()
+	origin.name = "FloatingOrigin"
+	add_child(origin)
+	origin.setup(ship, universe)
+	origin.origin_shifted.connect(pool.on_origin_shift)
+
+	if not DevProbe.is_disabled("hud"):
+		var layer := CanvasLayer.new()
+		add_child(layer)
+		var hud := HUD.new()
+		hud.ship = ship
+		hud.planet = planet
+		hud.beacon = beacon
+		hud.drones_getter = func() -> Array: return drones
+		layer.add_child(hud)
+
+	GameState.register_drones(drones.size())
+	print("[boot] world assembled: %d drones" % drones.size())
+
+	if DevProbe.is_disabled("shipsim"):
+		ship.frozen = true
+	if DevProbe.active:
+		_setup_probe(DevProbe.probe_name)
+	else:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _process(dt: float) -> void:
+	if _sun_rotates and not DevProbe.active:
+		sun.rotate(Vector3.UP, dt * TAU / 2400.0)   # 40-minute day
+	RenderingServer.global_shader_parameter_set(
+		"sun_dir", sun.global_transform.basis.z)
+	RenderingServer.global_shader_parameter_set("sun_energy", 1.0)
+
+
+func _input(event: InputEvent) -> void:
+	if DevProbe.active:
+		return
+	if event is InputEventKey and event.pressed:
+		if event.keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		elif event.keycode == KEY_T:
+			ship.assist = not ship.assist
+		elif event.keycode == KEY_P:
+			# Debug: tint the erosion patch magenta to correlate artifacts.
+			_tint_patch = not _tint_patch
+			planet.terrain_material.set_shader_parameter("patch_tint", _tint_patch)
+	elif event is InputEventMouseButton and event.pressed \
+			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# ----------------------------------------------------------------- world
+
+func _place_ship_at_spawn() -> void:
+	var h := planet.gen.height_at(_spawn_dir)
+	var pos := _spawn_dir * (planet.cfg.radius + h + 140.0)
+	var east := _spawn_dir.cross(Vector3.UP)
+	if east.length_squared() < 1e-4:
+		east = _spawn_dir.cross(Vector3.RIGHT)
+	east = east.normalized()
+	var basis := Basis.looking_at(east, _spawn_dir).orthonormalized()
+	ship.spawn_transform = Transform3D(basis, pos)
+	ship.global_transform = ship.spawn_transform
+	ship.velocity = east * 55.0
+
+
+func _setup_sun() -> void:
+	sun = DirectionalLight3D.new()
+	sun.name = "Sun"
+	sun.light_energy = 1.35
+	sun.light_color = Color(1.0, 0.965, 0.92)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 2600.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.light_angular_distance = 0.3
+	add_child(sun)
+	# Mid-morning light over the spawn coast.
+	var east := _spawn_dir.cross(Vector3.UP).normalized()
+	var to_sun := (_spawn_dir * 0.55 + east * 0.84).normalized()
+	sun.global_transform.basis = Basis.looking_at(-to_sun, Vector3.UP).orthonormalized()
+
+
+func _setup_environment() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var mat := ShaderMaterial.new()
+	mat.shader = STARFIELD
+	sky.sky_material = mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.65, 0.8)
+	env.ambient_light_energy = 0.12
+	# AgX handles saturated greens and bright sky far more photographically
+	# than Filmic; SSAO grounds the ravines (it affects the direct sun via
+	# light_affect since terrain ambient is shader-side).
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.25
+	env.ssao_enabled = true
+	env.ssao_radius = 6.0
+	env.ssao_intensity = 2.6
+	env.ssao_light_affect = 0.6
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_strength = 1.0
+	env.glow_hdr_threshold = 1.05
+	env.glow_bloom = 0.04
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+
+func _spawn_drones() -> void:
+	if DevProbe.is_disabled("drones"):
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var t1 := _spawn_dir.cross(Vector3.UP).normalized()
+	var t2 := _spawn_dir.cross(t1).normalized()
+	# Low patrol group ~1km downrange of spawn.
+	var combat_dir := (_spawn_dir + t1 * (1100.0 / planet.cfg.radius)).normalized()
+	for i in range(8):
+		var jitter := (t1 * rng.randf_range(-1, 1) + t2 * rng.randf_range(-1, 1)) \
+			* (rng.randf_range(150.0, 700.0) / planet.cfg.radius)
+		var anchor := (combat_dir + jitter).normalized()
+		var ground := planet.gen.height_at(anchor)
+		var alt := maxf(ground, 0.0) + rng.randf_range(220.0, 520.0)
+		_add_drone(anchor, alt, 9000 + i)
+	# Two high-orbit sentries guarding the way up.
+	for i in range(2):
+		var anchor2 := (_spawn_dir + t1 * rng.randf_range(-0.04, 0.04)
+			+ t2 * rng.randf_range(-0.04, 0.04)).normalized()
+		_add_drone(anchor2, 2600.0 + 300.0 * float(i), 9100 + i)
+
+
+func _add_drone(anchor: Vector3, alt: float, seed_v: int) -> void:
+	var d := Drone.new()
+	d.setup(planet, ship, pool, anchor, alt, seed_v)
+	universe.add_child(d)
+	d.destroyed.connect(func(dr): drones.erase(dr))
+	drones.append(d)
+
+
+func _spawn_beacon() -> void:
+	beacon = Beacon.new()
+	beacon.name = "Beacon"
+	beacon.ship = ship
+	universe.add_child(beacon)
+	beacon.global_position = planet.global_position \
+		+ _spawn_dir * (planet.cfg.radius + 3200.0)
+
+
+# ----------------------------------------------------------------- probes
+
+func _setup_probe(probe: String) -> void:
+	ship.invulnerable = true
+	var r := planet.cfg.radius
+	var up := _spawn_dir
+	var east := up.cross(Vector3.UP).normalized()
+	match probe:
+		"overview":
+			_freeze_at(up * (r + 8800.0), -up, east)
+		"surface":
+			var h := planet.gen.height_at(up)
+			var north := up.cross(east).normalized()
+			_freeze_at(up * (r + h + 130.0), (north - up * 0.06).normalized(), up)
+		"map":
+			var h2 := planet.gen.height_at(up)
+			_freeze_at(up * (r + h2 + 2600.0), -up, east)
+		"clouds":
+			_freeze_at(up * (r + 880.0), (east + up * 0.18).normalized(), up)
+		"tops":
+			# Just above the cloud tops looking along the band — the
+			# "rays don't reach me" vantage from the user's diagram.
+			_freeze_at(up * (r + 1180.0), (east - up * 0.05).normalized(), up)
+		"space":
+			# Pitch well down: from 4 km up the horizon sits ~50 deg below level.
+			_freeze_at(up * (r + 4200.0), (east - up * 1.05).normalized(), up)
+		"combat":
+			var t1 := up.cross(Vector3.UP).normalized()
+			var combat_dir := (up + t1 * (1100.0 / r)).normalized()
+			var ch := maxf(planet.gen.height_at(combat_dir), 0.0)
+			_freeze_at(combat_dir * (r + ch + 420.0), t1, combat_dir)
+		"ascent":
+			ship.autopilot = true
+			Engine.time_scale = 2.0
+		"scar":
+			# Hover over the single most-eroded cell of the bake — the
+			# hottest spot for any reconstruction artifact.
+			var pt: ErosionPatch = planet.gen.patch
+			if pt != null:
+				var bi := 0
+				var bv := -1.0
+				for ii in range(0, pt.erosion.size(), 3):
+					if pt.erosion[ii] > bv:
+						bv = pt.erosion[ii]
+						bi = ii
+				var gn := pt.grid_n
+				var mx := (float(bi % gn) / float(gn - 1) - 0.5) * 2.0 * pt.extent_m
+				var my := (float(bi / gn) / float(gn - 1) - 0.5) * 2.0 * pt.extent_m
+				var sdir := ErosionPatch.exp_map(pt.center, pt.t1, pt.t2, mx, my, r)
+				var sh := planet.gen.height_at(sdir)
+				var tang := sdir.cross(Vector3.UP).normalized()
+				print("[probe] scar at ero=%.2f h=%.0fm" % [bv, sh])
+				_freeze_at(sdir * (r + sh + 230.0) - tang * 420.0,
+					(tang - sdir * 0.55).normalized(), sdir)
+		"erosion":
+			# Oblique over the eroded valley: the money shot for channels.
+			var hh := planet.gen.height_at(up)
+			var north2 := up.cross(east).normalized()
+			_freeze_at(up * (r + hh + 950.0) - north2 * 1300.0,
+				(north2 - up * 0.58).normalized(), up)
+		"ground":
+			# Near-landed: proves the metre-scale rock detail and deep LOD.
+			var gdir := (up + east * (700.0 / r)).normalized()
+			var gh := planet.gen.height_at(gdir)
+			var north3 := gdir.cross(gdir.cross(Vector3.UP)).normalized()
+			_freeze_at(gdir * (r + gh + 22.0),
+				(north3 + gdir * 0.10).normalized(), gdir)
+		"peaks":
+			# Hover close to the face of the tallest mountain in the region —
+			# the worst case for silhouette spikes.
+			var pk_dir := up
+			var pk_h := -1e9
+			var t1p := up.cross(Vector3.UP).normalized()
+			var t2p := up.cross(t1p).normalized()
+			for k in range(1200):
+				var ang := TAU * 0.61803398875 * float(k)
+				var rad := 4000.0 * sqrt(float(k) / 1200.0) / r
+				var d2 := (up + (t1p * cos(ang) + t2p * sin(ang)) * rad).normalized()
+				var hh2 := planet.gen.height_at(d2)
+				if hh2 > pk_h:
+					pk_h = hh2
+					pk_dir = d2
+			var side := pk_dir.cross(Vector3.UP).normalized()
+			var cam_dir := (pk_dir + side * (450.0 / r)).normalized()
+			var ch := planet.gen.height_at(cam_dir)
+			# Stay above the local ground, never inside the slope.
+			var cam_pos := cam_dir * (r + maxf(ch + 70.0, pk_h * 0.72))
+			var pk_pos := pk_dir * (r + pk_h)
+			print("[probe] peaks: h=%.0fm" % pk_h)
+			_freeze_at(cam_pos, (pk_pos - (planet.global_position + cam_pos)).normalized(), pk_dir)
+		"killtest":
+			# Deterministic combat chain test: frozen ship auto-fires at a
+			# static drone; PASS when the kill is reported.
+			for d in drones:
+				d.queue_free()
+			drones.clear()
+			var anchor := (up + east * (300.0 / r)).normalized()
+			_add_drone(anchor, 400.0, 1)
+			var dr: Drone = drones[0]
+			dr.speed = 0.0
+			dr.orbit_radius = 0.0
+			GameState.register_drones(1)
+			GameState.drone_destroyed.connect(
+				func(rem): print("[killtest] PASS — drone destroyed (remaining %d)" % rem))
+			var dpos := planet.global_position + anchor * (r + 400.0)
+			var spos := dpos - east * 240.0 + up * 4.0
+			ship.frozen = true
+			ship.auto_fire = true
+			ship.global_transform = Transform3D(
+				Basis.looking_at((dpos - spos).normalized(), up).orthonormalized(), spos)
+		_:
+			pass
+	cam.snap()
+
+
+func _freeze_at(pos: Vector3, fwd: Vector3, up_hint: Vector3) -> void:
+	ship.frozen = true
+	ship.velocity = Vector3.ZERO
+	ship.global_transform = Transform3D(
+		Basis.looking_at(fwd, up_hint).orthonormalized(),
+		planet.global_position + pos)
