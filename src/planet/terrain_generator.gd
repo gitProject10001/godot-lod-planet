@@ -300,6 +300,13 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	return h
 
 
+## Exposed-bedrock factor 0..1 (lithology field; same mask that gates the
+## crag layer). The erosion baker uses it for two-material thermal erosion:
+## hard rock holds cliff angles, soft ground slumps into scree fans.
+func litho_zone(dir: Vector3) -> float:
+	return smoothstep(0.55, 0.80, _litho.get_noise_3dv(dir * radius) * 0.5 + 0.5)
+
+
 ## Terrain surface radius (>= sea level it's rock, < sea level water covers it).
 func surface_radius(dir: Vector3) -> float:
 	return radius + height_at(dir)

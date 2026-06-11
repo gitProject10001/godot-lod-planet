@@ -78,9 +78,15 @@ void fragment() {
 			if (patch_tint) {
 				col = mix(col, vec3(0.85, 0.10, 0.75), 0.35 * e.a);
 			}
-			// Sediment plains: lush, saturated growth on deposited soil.
+			// Deposits split by slope: on flats they're fertile sediment
+			// (lush growth); on inclines they're scree/talus fans — loose
+			// grey gravel below the cliff bands that shed them.
+			float scree = clamp(e.g * 1.6, 0.0, 1.0) * smoothstep(0.08, 0.20, slope);
 			col = mix(col, col_grass * vec3(0.80, 1.18, 0.62),
-				clamp(e.g * 1.3, 0.0, 1.0) * (1.0 - rockiness) * (1.0 - snow));
+				clamp(e.g * 1.3, 0.0, 1.0) * (1.0 - rockiness) * (1.0 - snow)
+				* (1.0 - scree));
+			col = mix(col, vec3(0.47, 0.44, 0.40) * (0.75 + 0.5 * macro),
+				scree * (1.0 - snow));
 			// Heavily eroded faces: stripped to rock and scree.
 			col = mix(col, col_rock * (0.62 + 0.55 * macro),
 				smoothstep(0.40, 0.95, e.b) * 0.75 * (1.0 - snow));

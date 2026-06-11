@@ -41,7 +41,10 @@ const MAX_DEEPEN := 0.13       # shallow gorges only: thermal diffusion needs
 const MAX_RAISE := 0.08        # deposition ceiling: droplets dying in the
                                # same minima otherwise stack 200 m towers
 
-const TALUS_DEG := 39.0        # angle of repose; thermal erosion enforces it
+const TALUS_SOFT_DEG := 34.0   # loose debris: slumps into smooth scree fans
+const TALUS_HARD_DEG := 62.0   # exposed bedrock (lithology zones): holds
+                               # cliff bands and sharp aretes — the material
+                               # they shed builds the fans below them
 const THERMAL_K := 0.5
 
 var grid_n := 384
@@ -89,9 +92,11 @@ func _init() -> void:
 		flights.append([tid, holder])
 		row0 += count
 	var heights := PackedFloat32Array()
+	var litho := PackedFloat32Array()
 	for f in flights:
 		WorkerThreadPool.wait_for_task_completion(f[0])
 		heights.append_array(f[1][0])
+		litho.append_array(f[1][1])
 	print("[bake] base grid in %.1fs" % ((Time.get_ticks_msec() - t_start) / 1000.0))
 
 	# Normalize heights to 0..1 (classic parameter space).
@@ -140,7 +145,17 @@ func _init() -> void:
 		phase_drops = [time_test, 0]
 		phase_thermal = [0, 0]
 	var cell_m := 2.0 * extent / float(n - 1)
-	var talus := tan(deg_to_rad(TALUS_DEG)) * cell_m / hrange
+	# Two-material angle of repose: hard bedrock (lithology zones on high
+	# ground, matching the in-game crag gate) holds cliffs; soft ground
+	# slumps. The shed material accumulating below the hard cells IS the
+	# scree fan / landslide apron.
+	var t_soft := tan(deg_to_rad(TALUS_SOFT_DEG)) * cell_m / hrange
+	var t_hard := tan(deg_to_rad(TALUS_HARD_DEG)) * cell_m / hrange
+	var talus_cell := PackedFloat32Array()
+	talus_cell.resize(n * n)
+	for i in range(n * n):
+		var hard := litho[i] * smoothstep(0.25, 0.55, h[i])
+		talus_cell[i] = lerpf(t_soft, t_hard, hard)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20260610
 	t_start = Time.get_ticks_msec()
@@ -239,9 +254,6 @@ func _init() -> void:
 			dbuf.resize(n * n)
 			var n_off := PackedInt32Array([
 				-1, 1, -n, n, -n - 1, -n + 1, n - 1, n + 1])
-			var diag := talus * 1.41421356
-			var n_tal := PackedFloat32Array([
-				talus, talus, talus, talus, diag, diag, diag, diag])
 			for it in range(phase_thermal[phase]):
 				dbuf.fill(0.0)
 				for y in range(1, n - 1):
@@ -249,10 +261,12 @@ func _init() -> void:
 					for x in range(1, n - 1):
 						var i := row + x
 						var hc := h[i]
+						var tal: float = talus_cell[i]
+						var tal_d := tal * 1.41421356
 						var total := 0.0
 						var maxex := 0.0
 						for k2 in range(8):
-							var ex := hc - h[i + n_off[k2]] - n_tal[k2]
+							var ex := hc - h[i + n_off[k2]] - (tal if k2 < 4 else tal_d)
 							if ex > 0.0:
 								total += ex
 								if ex > maxex:
@@ -262,9 +276,12 @@ func _init() -> void:
 						var amt := maxex * THERMAL_K * 0.5
 						dbuf[i] -= amt
 						for k2 in range(8):
-							var ex2 := hc - h[i + n_off[k2]] - n_tal[k2]
+							var ex2 := hc - h[i + n_off[k2]] - (tal if k2 < 4 else tal_d)
 							if ex2 > 0.0:
-								dbuf[i + n_off[k2]] += amt * ex2 / total
+								var share := amt * ex2 / total
+								dbuf[i + n_off[k2]] += share
+								# Record scree so the shader can paint the fans.
+								dep[i + n_off[k2]] += share * 0.15
 				for i2 in range(n * n):
 					h[i2] += dbuf[i2]
 			print("[bake] thermal phase %d: %d iters in %.1fs" % [phase,
@@ -413,6 +430,8 @@ static func _fill_rows(row0: int, count: int, n: int, extent_m: float,
 	var radius := gen.radius
 	var rows := PackedFloat32Array()
 	rows.resize(count * n)
+	var lrows := PackedFloat32Array()
+	lrows.resize(count * n)
 	for y in range(count):
 		var my := (float(row0 + y) / float(n - 1) - 0.5) * 2.0 * extent_m
 		var row := y * n
@@ -425,4 +444,6 @@ static func _fill_rows(row0: int, count: int, n: int, extent_m: float,
 				var u := (t1 * (mx / d) + t2 * (my / d))
 				dir = (center * cos(th) + u * sin(th)).normalized()
 			rows[row + x] = gen.height_at(dir)
+			lrows[row + x] = gen.litho_zone(dir)
 	holder.append(rows)
+	holder.append(lrows)
