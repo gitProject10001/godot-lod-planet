@@ -123,6 +123,8 @@ func _input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		elif event.keycode == KEY_T:
 			ship.assist = not ship.assist
+		elif event.keycode == KEY_Y:
+			ship.invert_pitch = not ship.invert_pitch
 		elif event.keycode == KEY_P:
 			# Debug: tint the erosion patch magenta to correlate artifacts.
 			_tint_patch = not _tint_patch

@@ -151,6 +151,13 @@ func _draw_status_bars(sz: Vector2) -> void:
 	_bar(Vector2(x, y + 26), 190, ship.hull / 100.0, COL_WARN if ship.hull < 35.0 else Color(0.8, 0.85, 0.9, 0.9), "HUL")
 	var assist_txt := "ASSIST ON [T]" if ship.assist else "DRIFT [T]"
 	_text(Vector2(x, y + 56), assist_txt, 14, COL_OK if ship.assist else COL_WARN)
+	# Drift readout: angle between nose and velocity — explains why the
+	# prograde marker sits off-nose instead of looking like a HUD bug.
+	var spd := ship.velocity.length()
+	if spd > 20.0:
+		var drift_deg := rad_to_deg((-ship.global_transform.basis.z).angle_to(ship.velocity / spd))
+		if drift_deg > 12.0:
+			_text(Vector2(x, y + 76), "DRIFT %0.0f deg" % drift_deg, 14, COL_WARN)
 
 
 func _bar(pos: Vector2, w: float, frac: float, col: Color, label: String) -> void:
@@ -238,6 +245,7 @@ func _draw_help(sz: Vector2) -> void:
 		"SHIFT        boost                    SPACE  retro-brake",
 		"LMB          fire cannons",
 		"T            flight assist <-> drift (Newtonian)",
+		"Y            invert mouse pitch",
 		"SPACE (low)  VTOL vertical thruster — vertical take-off & landing",
 		"F            land + stop, then F to walk (first person); F at ship to board",
 		"R            respawn when destroyed",

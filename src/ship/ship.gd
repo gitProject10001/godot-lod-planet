@@ -19,15 +19,17 @@ signal fired()
 const MAX_THRUST := 38.0          # m/s^2
 const BOOST_MULT := 2.3
 const DRAG_K := 0.00115           # quadratic drag coef at sea-level density
-const ALIGN_RATE := 2.1           # how strongly velocity follows the nose in air
+const ALIGN_RATE := 3.2           # how strongly velocity follows the nose in air
 const SHIP_RADIUS := 2.4
 const BOLT_SPEED := 900.0
 const FIRE_COOLDOWN := 0.13
 
 const MOUSE_SENS := 0.0026
-const PITCH_RATE_MAX := 1.7
-const YAW_RATE_MAX := 0.9
-const ROLL_RATE := 2.2
+const PITCH_RATE_MAX := 2.2
+const YAW_RATE_MAX := 1.2
+const ROLL_RATE := 2.4
+
+var invert_pitch := false         # default: mouse up = nose up ([Y] toggles)
 
 var planet: Planet
 var pool: ProjectilePool
@@ -98,6 +100,7 @@ func _physics_process(dt: float) -> void:
 		boosting = false
 		braking = false
 		_mouse_accum = Vector2.ZERO
+		_mouse_rate = Vector2.ZERO
 	_update_rotation(dt)
 	_integrate(dt)
 	_collide_ground(dt)
@@ -125,11 +128,12 @@ func _update_rotation(dt: float) -> void:
 	# Smoothed mouse velocity -> target pitch/yaw rates.
 	var inst := _mouse_accum / maxf(dt, 1e-4)
 	_mouse_accum = Vector2.ZERO
-	_mouse_rate = _mouse_rate.lerp(inst, 1.0 - exp(-14.0 * dt))
+	_mouse_rate = _mouse_rate.lerp(inst, 1.0 - exp(-25.0 * dt))
 
 	var target := Vector3.ZERO
 	if not autopilot:
-		target.x = clampf(_mouse_rate.y * MOUSE_SENS, -PITCH_RATE_MAX, PITCH_RATE_MAX)
+		var pitch_in := _mouse_rate.y if invert_pitch else -_mouse_rate.y
+		target.x = clampf(pitch_in * MOUSE_SENS, -PITCH_RATE_MAX, PITCH_RATE_MAX)
 		target.y = clampf(-_mouse_rate.x * MOUSE_SENS * 0.6, -YAW_RATE_MAX, YAW_RATE_MAX)
 		if Input.is_key_pressed(KEY_A):
 			target.y += YAW_RATE_MAX * 0.8
@@ -141,7 +145,7 @@ func _update_rotation(dt: float) -> void:
 			target.z -= ROLL_RATE
 
 	if assist:
-		_ang_vel = _ang_vel.lerp(target, 1.0 - exp(-9.0 * dt))
+		_ang_vel = _ang_vel.lerp(target, 1.0 - exp(-14.0 * dt))
 	else:
 		# Drift mode: inputs are torque, rotation has momentum; only air slows it.
 		var air := planet.air_density_at(global_position) if planet else 0.0
@@ -169,7 +173,7 @@ func _integrate(dt: float) -> void:
 	if braking:
 		var up := (global_position - planet.global_position).normalized()
 		var agl := planet.altitude_above_terrain(global_position)
-		if landed or (agl < 30.0 and velocity.length() < 30.0):
+		if landed or (agl < 12.0 and velocity.length() < 12.0):
 			# VTOL: near the ground SPACE is a vertical thruster — rise off
 			# the pad while the hull auto-levels against local gravity.
 			accel += up * MAX_THRUST * 1.5
@@ -188,6 +192,16 @@ func _integrate(dt: float) -> void:
 
 	# Quadratic drag, proportional to air density: vanishes in space.
 	accel += -velocity * velocity.length() * DRAG_K * air
+
+	# Flight assist in vacuum: thrusters trim lateral velocity so the ship
+	# goes where the nose points (T = drift mode for pure Newtonian flight).
+	# Without this, thin air means "I turn but keep flying the old way",
+	# which reads as broken controls rather than physics.
+	if assist and air < 0.05 and not landed:
+		var lat := velocity - fwd * velocity.dot(fwd)
+		var ll := lat.length()
+		if ll > 0.5:
+			accel += -lat / ll * minf(MAX_THRUST * 0.45, ll / dt)
 
 	velocity += accel * dt
 
