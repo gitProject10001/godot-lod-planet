@@ -572,14 +572,13 @@ func _build_map_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-## V: first-person cockpit <-> third-person chase. Exterior shell pieces
-## that would block the eye are hidden inside; interior appears.
+## V: first-person cockpit <-> third-person chase. The exterior stays fully
+## visible: the eye sits above the hull and inside the canopy glass, whose
+## back-face culling makes it see-through from within (hiding shell pieces
+## left "transparent plane" holes when looking around).
 func set_cockpit_mode(on: bool) -> void:
 	cockpit_mode = on
 	_cockpit.visible = on
-	_canopy.visible = not on
-	_fuselage.visible = not on
-	_nose.visible = not on
 	if camera != null:
 		camera.cockpit = on
 

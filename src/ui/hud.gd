@@ -68,7 +68,10 @@ func _on_drone_down(remaining: int) -> void:
 func _draw() -> void:
 	if ship == null or planet == null:
 		return
-	var sz := size
+	# Lay out against the real viewport, not the control rect: in embedded/
+	# resized windows the control size can lag or mismatch, which squashed
+	# the whole HUD into the top-left corner.
+	var sz := get_viewport_rect().size
 	var c := sz * 0.5
 	var cam := get_viewport().get_camera_3d()
 
