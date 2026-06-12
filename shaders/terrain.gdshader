@@ -102,6 +102,11 @@ void fragment() {
 				* (1.0 - smoothstep(0.14, 0.26, slope));
 			col = mix(col, vec3(0.13, 0.46, 0.45), stream * 0.9);
 			rough = mix(rough, 0.15, stream);
+			// Waterfalls & rapids: a strong channel crossing steep ground
+			// turns to whitewater instead of disappearing.
+			float falls = smoothstep(0.50, 0.70, e.r) * smoothstep(0.16, 0.30, slope);
+			col = mix(col, vec3(0.84, 0.89, 0.91), falls * 0.8);
+			rough = mix(rough, 0.30, falls);
 		}
 	}
 

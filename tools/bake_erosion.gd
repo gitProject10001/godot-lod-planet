@@ -289,6 +289,110 @@ func _init() -> void:
 
 	var dt := (Time.get_ticks_msec() - t_start) / 1000.0
 	print("[bake] %d droplets + %d thermal iters in %.1fs" % [count_d, thermal_iters, dt])
+
+	# --- D8 flow routing with priority-flood pit filling -----------------
+	# Droplets only travel ~400 m before evaporating, so their flow map is
+	# local trickles. Real rivers are ACCUMULATION: every cell's rain routed
+	# downhill, merging into ever larger channels until the sea (dendritic
+	# networks; headwater/transfer/depositional zones emerge on their own).
+	# Radix priority-flood: process cells lowest-first from the borders;
+	# a cell's fill level = max(its own, the lowest barrier on its way out),
+	# and the pop sequence gives a strict drainage order across flats.
+	t_start = Time.get_ticks_msec()
+	var levels := 4096
+	var lev := PackedInt32Array()
+	lev.resize(n * n)
+	for i in range(n * n):
+		lev[i] = clampi(int(h[i] * float(levels - 1)), 0, levels - 1)
+	var visited := PackedByteArray()
+	visited.resize(n * n)
+	var buckets: Array = []
+	for l in range(levels):
+		buckets.append(PackedInt32Array())
+	for x in range(n):
+		buckets[lev[x]].append(x)
+		buckets[lev[(n - 1) * n + x]].append((n - 1) * n + x)
+	for y in range(1, n - 1):
+		buckets[lev[y * n]].append(y * n)
+		buckets[lev[y * n + n - 1]].append(y * n + n - 1)
+	var pop_seq := PackedInt32Array()
+	pop_seq.resize(n * n)
+	var fill_lev := PackedInt32Array()
+	fill_lev.resize(n * n)
+	var pops := 0
+	var n_dx := PackedInt32Array([-1, 1, 0, 0, -1, 1, -1, 1])
+	var n_dy := PackedInt32Array([0, 0, -1, 1, -1, -1, 1, 1])
+	for l in range(levels):
+		var bucket: PackedInt32Array = buckets[l]
+		var bi := 0
+		while bi < bucket.size():
+			var i: int = bucket[bi]
+			bi += 1
+			if visited[i] == 1:
+				continue
+			visited[i] = 1
+			fill_lev[i] = l
+			pop_seq[pops] = i
+			pops += 1
+			var cx := i % n
+			var cy := i / n
+			for k in range(8):
+				var nx := cx + n_dx[k]
+				var ny := cy + n_dy[k]
+				if nx < 0 or ny < 0 or nx >= n or ny >= n:
+					continue
+				var j := ny * n + nx
+				if visited[j] == 0:
+					var jl := maxi(lev[j], l)
+					buckets[jl].append(j)
+		buckets[l] = PackedInt32Array()  # release memory as we go
+
+	# Accumulate downhill: walk the pop order REVERSED (highest fill level,
+	# latest-visited first); each cell drains to its steepest neighbour that
+	# is strictly earlier in the flood order.
+	var pop_rank := PackedInt32Array()
+	pop_rank.resize(n * n)
+	for s in range(pops):
+		pop_rank[pop_seq[s]] = s
+	var acc := PackedFloat32Array()
+	acc.resize(n * n)
+	acc.fill(1.0)
+	for s in range(pops - 1, -1, -1):
+		var i := pop_seq[s]
+		var cx := i % n
+		var cy := i / n
+		var best_j := -1
+		var best_drop := -1e9
+		for k in range(8):
+			var nx := cx + n_dx[k]
+			var ny := cy + n_dy[k]
+			if nx < 0 or ny < 0 or nx >= n or ny >= n:
+				continue
+			var j := ny * n + nx
+			if pop_rank[j] < s:
+				var drop := h[i] - h[j]
+				if fill_lev[j] < fill_lev[i]:
+					drop += 1.0   # prefer genuinely lower ground
+				if drop > best_drop:
+					best_drop = drop
+					best_j = j
+		if best_j >= 0:
+			acc[best_j] += acc[i]
+
+	# The accumulation IS the new flow field (raw; the pack stage's
+	# mean-relative log normalization handles the power-law distribution).
+	# Also incise the big channels so rivers sit in real beds.
+	var amax := 0.0
+	for i in range(n * n):
+		amax = maxf(amax, acc[i])
+	var c_lo := log(1.0 + 40.0)
+	var c_hi := log(1.0 + amax * 0.25)
+	for i in range(n * n):
+		flow[i] = acc[i]
+		var cn := clampf((log(1.0 + acc[i]) - c_lo) / maxf(c_hi - c_lo, 1e-4), 0.0, 1.0)
+		h[i] -= cn * cn * (12.0 / hrange)
+	print("[bake] D8 flow routing in %.1fs (max drainage %d cells)"
+		% [(Time.get_ticks_msec() - t_start) / 1000.0, int(amax)])
 	if time_test > 0:
 		print("[bake] time-test only, exiting")
 		quit(0)
