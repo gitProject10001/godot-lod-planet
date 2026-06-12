@@ -1,3 +1,4 @@
+﻿@tool
 class_name ErosionPatch
 extends Resource
 ## Baked result of the droplet hydraulic-erosion simulation for one terrain
@@ -8,7 +9,7 @@ extends Resource
 ##
 ## Mapping: exponential map on the sphere around `center` with tangent frame
 ## (t1, t2). A direction maps to metres via  m = R * theta/sin(theta) *
-## (dot(dir,t1), dot(dir,t2)), theta = acos(dot(dir,center)) — the exact same
+## (dot(dir,t1), dot(dir,t2)), theta = acos(dot(dir,center)) 窶・the exact same
 ## function is used by the baker, the height function and the shader, so
 ## geometry and shading always line up.
 
@@ -19,7 +20,7 @@ extends Resource
 @export var t2: Vector3 = Vector3.BACK
 @export var delta: PackedFloat32Array = PackedFloat32Array()    # ABSOLUTE height
                                    # (m above sea level) of the relaxed,
-                                   # eroded surface — not a difference. The
+                                   # eroded surface 窶・not a difference. The
                                    # runtime blends toward it by mask, so no
                                    # base-terrain cancellation can ever break.
 @export var delta_coarse: PackedFloat32Array = PackedFloat32Array()  # extra-blurred

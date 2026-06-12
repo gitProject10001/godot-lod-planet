@@ -1,3 +1,4 @@
+﻿@tool
 class_name ChunkMesher
 extends RefCounted
 ## Builds one cube-sphere terrain chunk as raw mesh arrays.
@@ -5,8 +6,8 @@ extends RefCounted
 ## (read-only, thread-safe) TerrainGenerator. The ArrayMesh itself is
 ## committed on the main thread by Planet.
 ##
-## Crack handling: every chunk gets a skirt — its border ring duplicated and
-## pushed toward the planet centre — so neighbouring chunks at different LOD
+## Crack handling: every chunk gets a skirt 窶・its border ring duplicated and
+## pushed toward the planet centre 窶・so neighbouring chunks at different LOD
 ## levels never show holes. Normals are computed from a height grid that
 ## includes a one-sample border, so lighting is continuous across chunks.
 

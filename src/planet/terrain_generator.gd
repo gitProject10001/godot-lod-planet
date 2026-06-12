@@ -1,8 +1,9 @@
+﻿@tool
 class_name TerrainGenerator
 extends RefCounted
 ## Single source of truth for the planet's height field.
 ## Used by the chunk mesher (worker threads), analytic collision, projectile
-## ground tests and spawn placement — they all agree because they all call
+## ground tests and spawn placement 窶・they all agree because they all call
 ## height_at(). Pure function of direction: thread-safe concurrent reads.
 ##
 ## Layers (all sampled on the unit sphere scaled to surface metres):
@@ -48,14 +49,14 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	max_h = cfg.max_mountain_height
 	floor_d = cfg.ocean_floor_depth
 	var s := cfg.terrain_seed
-	# NOTE: no autoload references in this class — it must compile in
+	# NOTE: no autoload references in this class 窶・it must compile in
 	# --script mode (baker, diagnostics) where autoloads don't exist.
 	if use_patch and ResourceLoader.exists(ErosionPatch.RUNTIME_PATH):
 		patch = ResourceLoader.load(ErosionPatch.RUNTIME_PATH)
 
 	# Domain warp MUST NOT fold: keep amplitude*frequency*2pi (times the
 	# fractal octave sum!) well under 1, or the warped field develops
-	# caustic creases at arbitrarily fine scales — patchy bands of sharp
+	# caustic creases at arbitrarily fine scales 窶・patchy bands of sharp
 	# teeth all over mountain flanks. The terrain lab pinned the long-lived
 	# "spikes" artifact to exactly this (stage 2). Single-octave warp only.
 	_continent.seed = s
@@ -65,12 +66,12 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	_continent.frequency = 1.0 / 5200.0
 	_continent.domain_warp_enabled = true
 	_continent.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
-	_continent.domain_warp_amplitude = 430.0   # product 0.77 — near the limit
+	_continent.domain_warp_amplitude = 430.0   # product 0.77 窶・near the limit
 	_continent.domain_warp_frequency = 1.0 / 3600.0
 	_continent.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_NONE
 
 	# Post-fold-fix restoration: with the warp creases gone (the true spike
-	# source), the ridged field can carry real crag again — more octaves
+	# source), the ridged field can carry real crag again 窶・more octaves
 	# and gain than the hunt-era "melt everything" settings.
 	_mountain.seed = s + 101
 	_mountain.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -131,7 +132,7 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 
 	# Metre-scale octaves: only resolved by the deepest LOD levels (the
 	# quadtree meshes down to ~0.6 m spacing), giving rock- and house-sized
-	# relief analytically — no storage, infinite extent.
+	# relief analytically 窶・no storage, infinite extent.
 	_rock.seed = s + 808
 	_rock.noise_type = FastNoiseLite.TYPE_SIMPLEX
 	_rock.fractal_type = FastNoiseLite.FRACTAL_FBM   # ridged here makes
@@ -145,7 +146,7 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	_boulder.frequency = 1.0 / 4.2
 
 	# Localized crag: sharp ridged pinnacle relief, gated by the lithology
-	# mask below — jagged bedrock ZONES (like a real arete or cliff band),
+	# mask below 窶・jagged bedrock ZONES (like a real arete or cliff band),
 	# not crag everywhere.
 	_crag.seed = s + 1010
 	_crag.noise_type = FastNoiseLite.TYPE_SIMPLEX
@@ -164,7 +165,7 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 ## Height in metres relative to sea level for a unit direction (planet-local).
 ## `spacing` is the sampling interval in metres (mesh vertex spacing): layers
 ## whose wavelength the samples cannot represent fade out instead of
-## aliasing into random per-vertex jitter — unfiltered, mid-LOD chunks
+## aliasing into random per-vertex jitter 窶・unfiltered, mid-LOD chunks
 ## render serrated "spiky" ridges. 0.0 = full detail (collision, spawn...).
 ## `stage` cumulatively enables layers (terrain lab isolation): 1 base,
 ## 2 +mountain belts, 3 +drainage incision, 4 +rivers/lakes, 5 +detail
@@ -217,7 +218,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	var mountain_h := m_eroded * max_h * smoothstep(0.06, 0.50, c)
 
 	# Rolling hills, damped over open ocean, inside valley floors (sediment
-	# fill) AND on mountain mass — +-26 m bumps riding a steep flank render
+	# fill) AND on mountain mass 窶・+-26 m bumps riding a steep flank render
 	# as radial teeth, so big ranges get smooth flanks instead.
 	var hill_h := _hills.get_noise_3dv(p) * 26.0 * (0.35 + 0.65 * land) \
 		* (1.0 - valley * 0.55) * (1.0 - m * 0.75)
@@ -230,7 +231,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 		var rv := absf(_rivers.get_noise_3dv(p))
 		var ch := 1.0 - smoothstep(0.0, 0.065, rv)
 		ch = ch * ch * (3.0 - 2.0 * ch)
-		# Rivers flow AROUND mountain cores, not across summits — without
+		# Rivers flow AROUND mountain cores, not across summits 窶・without
 		# this mask they slice high massifs into vertical-walled mesa
 		# towers (the lab's stage-4 "blocks").
 		carve = ch * (16.0 + maxf(base, 0.0) * 1.15 + mountain_h * 0.30) \
@@ -247,7 +248,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	# Baked erosion: blend straight to the ABSOLUTE relaxed surface height.
 	# (Storing a delta and re-adding it over the runtime macro relies on
 	# perfect cancellation, which blur/LOD filtering break differently per
-	# LOD — that mismatch was a stubborn source of high-LOD spike fields.)
+	# LOD 窶・that mismatch was a stubborn source of high-LOD spike fields.)
 	var e_flow := 0.0
 	if patch != null and stage >= 6:
 		var coarse := spacing > 6.0 or stage == 7
@@ -281,7 +282,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 			h += _boulder.get_noise_3dv(p) * (0.3 + 0.7 * m_mid) * land * fdamp * w_bo
 		# Crag zones: where the lithology field says "exposed bedrock" AND
 		# the ground is mountainous, add real pinnacle-scale ridged relief.
-		# Elsewhere this contributes nothing — grassy ridges stay walkable.
+		# Elsewhere this contributes nothing 窶・grassy ridges stay walkable.
 		var w_cr := 1.0 if spacing <= 0.1 \
 			else clampf((48.0 / spacing - 2.0) / 2.0, 0.0, 1.0)
 		if w_cr > 0.0:

@@ -1,3 +1,4 @@
+﻿@tool
 class_name CloudPresets
 extends RefCounted
 ## Real-world cloud genera as PARAMETER PRESETS over the one generalized
@@ -46,7 +47,7 @@ const PRESETS := {
 		"streak": 1.0, "profile": Vector4(0.05, 0.20, 0.50, 0.95),
 		"light_absorb": 0.7,
 	},
-	# Dense broken overcast deck — user-authored in the cloud lab
+	# Dense broken overcast deck 窶・user-authored in the cloud lab
 	# (2026-06-11, "nearly perfect"): heavy soft cumulus masses with
 	# strong edge erosion, barely any cell gating.
 	"overcast": {

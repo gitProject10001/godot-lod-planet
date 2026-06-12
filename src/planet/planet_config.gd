@@ -1,3 +1,4 @@
+﻿@tool
 class_name PlanetConfig
 extends Resource
 ## All tunables for one planet. Everything that defines the look and physics

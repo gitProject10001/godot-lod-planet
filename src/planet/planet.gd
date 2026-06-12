@@ -1,3 +1,4 @@
+﻿@tool
 class_name Planet
 extends Node3D
 ## A full procedural planet: quadtree cube-sphere LOD terrain, ocean sphere,
@@ -22,7 +23,7 @@ var gen: TerrainGenerator
 var _roots: Array = []
 var _queue: Array = []
 # In-flight worker builds: {tid, chunk, holder}. Every task MUST eventually be
-# reclaimed with wait_for_task_completion — fire-and-forget tasks that
+# reclaimed with wait_for_task_completion 窶・fire-and-forget tasks that
 # call_deferred back into the tree corrupt memory in 4.6 (access violation at
 # teardown / under churn), and polling+waiting is cleaner thread hygiene anyway.
 var _flights: Array = []
@@ -40,23 +41,35 @@ var _cloud_layers: Array = []      # {mi, mat, mid radius} per deck
 
 func _init(p_cfg: PlanetConfig = null) -> void:
 	cfg = p_cfg if p_cfg != null else PlanetConfig.new()
-	gen = TerrainGenerator.new(cfg, not DevProbe.is_disabled("erosion"))
+	gen = TerrainGenerator.new(cfg, not _feature_disabled("erosion"))
+
+
+## DevProbe lookup that is safe in the editor and in --script mode, where
+## autoloads do not exist (referencing the autoload identifier directly is
+## a compile/runtime error there).
+static func _feature_disabled(feature: String) -> bool:
+	var ml := Engine.get_main_loop()
+	if ml is SceneTree:
+		var dp = (ml as SceneTree).root.get_node_or_null("DevProbe")
+		if dp != null:
+			return dp.is_disabled(feature)
+	return false
 
 
 func _ready() -> void:
-	if DevProbe.is_disabled("parallel"):
+	if _feature_disabled("parallel"):
 		cfg.max_parallel_builds = 1
 	_make_terrain_material()
-	if not DevProbe.is_disabled("terrain"):
+	if not _feature_disabled("terrain"):
 		for f in range(6):
 			var root := TerrainChunk.new(f, 0, 0.0, 0.0, 1.0, gen)
 			_roots.append(root)
 			_request(root)
-	if not DevProbe.is_disabled("ocean"):
+	if not _feature_disabled("ocean"):
 		_make_ocean()
-	if not DevProbe.is_disabled("atmosphere"):
+	if not _feature_disabled("atmosphere"):
 		_make_atmosphere()
-	if not DevProbe.is_disabled("clouds"):
+	if not _feature_disabled("clouds"):
 		_make_clouds()
 
 
@@ -102,6 +115,14 @@ func altitude_above_terrain(world_pos: Vector3) -> float:
 # ---------------------------------------------------------------------- LOD
 
 func _process(dt: float) -> void:
+	# In the editor, follow the editor viewport camera so the LOD terrain
+	# streams in around wherever you navigate. (Runtime lookup via
+	# get_singleton keeps exported builds parseable.)
+	if Engine.is_editor_hint() and Engine.has_singleton("EditorInterface"):
+		var ei = Engine.get_singleton("EditorInterface")
+		var vp = ei.get_editor_viewport_3d(0)
+		if vp != null and vp.get_camera_3d() != null:
+			_focus = vp.get_camera_3d()
 	_lod_timer -= dt
 	if _focus != null and _lod_timer <= 0.0:
 		_lod_timer = 0.12
@@ -236,7 +257,7 @@ func _finish_chunk(c: TerrainChunk, result: Dictionary) -> void:
 	else:
 		c.mesh_instance.mesh = mesh
 	c.state = TerrainChunk.State.READY
-	if DevProbe.is_disabled("parallel"):
+	if _feature_disabled("parallel"):
 		print("[planet] <- ready f%d d%d (%d built)" % [c.face, c.depth, _finished_count])
 	_finished_count += 1
 

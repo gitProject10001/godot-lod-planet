@@ -1,0 +1,60 @@
+@tool
+extends Node3D
+## Editor-only world preview: the game builds everything in code at runtime,
+## so without this the edited scene is an empty viewport. In the editor this
+## node spawns the real Planet (terrain LOD streams around the editor
+## camera), a sun and an environment. At runtime it deletes itself — the
+## game's main.gd builds its own world exactly as before.
+
+var _sun: DirectionalLight3D
+
+
+func _ready() -> void:
+	if not Engine.is_editor_hint():
+		queue_free()
+		return
+	if get_child_count() > 0:
+		return  # already built (script reload)
+
+	var planet := Planet.new()
+	planet.name = "PreviewPlanet"
+	add_child(planet)
+
+	_sun = DirectionalLight3D.new()
+	_sun.light_energy = 1.35
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_max_distance = 2600.0
+	add_child(_sun)
+	var c := Vector3.UP
+	if planet.gen.patch != null:
+		c = planet.gen.patch.center
+	var east := c.cross(Vector3.UP)
+	if east.length_squared() < 0.01:
+		east = Vector3.RIGHT
+	east = east.normalized()
+	var to_sun := (c * 0.55 + east * 0.84).normalized()
+	var up_ref := Vector3.UP if absf(to_sun.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	_sun.global_transform.basis = Basis.looking_at(-to_sun, up_ref).orthonormalized()
+
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://shaders/starfield.gdshader")
+	sky.sky_material = mat
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.65, 0.8)
+	env.ambient_light_energy = 0.12
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.25
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+
+func _process(_dt: float) -> void:
+	if Engine.is_editor_hint() and _sun != null:
+		RenderingServer.global_shader_parameter_set(
+			"sun_dir", _sun.global_transform.basis.z)
+		RenderingServer.global_shader_parameter_set("sun_energy", 1.0)

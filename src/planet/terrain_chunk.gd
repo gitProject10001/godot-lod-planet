@@ -1,6 +1,7 @@
+﻿@tool
 class_name TerrainChunk
 extends RefCounted
-## One node of the planet's quadtree. Pure bookkeeping — meshing happens in
+## One node of the planet's quadtree. Pure bookkeeping 窶・meshing happens in
 ## ChunkMesher on worker threads, scene-tree work happens in Planet.
 
 enum State { EMPTY, QUEUED, BUILDING, READY }
