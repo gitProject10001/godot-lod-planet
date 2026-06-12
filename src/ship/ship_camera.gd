@@ -4,7 +4,7 @@ extends Camera3D
 ## and a small impact shake. Lives directly under the Universe node so the
 ## floating-origin rebase moves it together with the ship.
 
-const COCKPIT_EYE := Vector3(0, 0.52, -0.42)
+const COCKPIT_EYE := Vector3(0, 0.58, -0.38)
 
 var target: Ship
 var cockpit := false              # first-person (rigid) vs chase

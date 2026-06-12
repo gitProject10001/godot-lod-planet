@@ -462,18 +462,18 @@ func _build_cockpit() -> void:
 
 	var console := MeshInstance3D.new()
 	console.mesh = BoxMesh.new()
-	console.position = Vector3(0, 0.30, -1.02)
-	console.rotation.x = -0.28
-	console.scale = Vector3(0.86, 0.16, 0.42)
+	console.position = Vector3(0, 0.20, -1.20)
+	console.rotation.x = -0.30
+	console.scale = Vector3(0.84, 0.09, 0.34)
 	console.material_override = dark
 	_cockpit.add_child(console)
 
 	for s in [[-0.20, Color(0.25, 0.9, 1.0)], [0.18, Color(1.0, 0.62, 0.22)]]:
 		var scr := MeshInstance3D.new()
 		scr.mesh = BoxMesh.new()
-		scr.position = Vector3(s[0], 0.395, -0.97)
-		scr.rotation.x = -0.28
-		scr.scale = Vector3(0.27, 0.012, 0.17)
+		scr.position = Vector3(s[0], 0.258, -1.16)
+		scr.rotation.x = -0.30
+		scr.scale = Vector3(0.23, 0.010, 0.12)
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		sm.albedo_color = s[1]
@@ -485,23 +485,23 @@ func _build_cockpit() -> void:
 
 	# Control stick on a pivot so it tilts around its base with your input.
 	_stick = Node3D.new()
-	_stick.position = Vector3(0.24, 0.25, -0.74)
+	_stick.position = Vector3(0.27, 0.14, -0.98)
 	_cockpit.add_child(_stick)
 	var rod := MeshInstance3D.new()
 	var rod_m := CylinderMesh.new()
-	rod_m.top_radius = 0.014
-	rod_m.bottom_radius = 0.020
-	rod_m.height = 0.20
+	rod_m.top_radius = 0.011
+	rod_m.bottom_radius = 0.016
+	rod_m.height = 0.14
 	rod.mesh = rod_m
-	rod.position = Vector3(0, 0.10, 0)
+	rod.position = Vector3(0, 0.07, 0)
 	rod.material_override = dark
 	_stick.add_child(rod)
 	var knob := MeshInstance3D.new()
 	var knob_m := SphereMesh.new()
-	knob_m.radius = 0.032
-	knob_m.height = 0.064
+	knob_m.radius = 0.022
+	knob_m.height = 0.044
 	knob.mesh = knob_m
-	knob.position = Vector3(0, 0.21, 0)
+	knob.position = Vector3(0, 0.15, 0)
 	knob.material_override = dark
 	_stick.add_child(knob)
 
@@ -509,20 +509,20 @@ func _build_cockpit() -> void:
 	for side in [-1.0, 1.0]:
 		var strut := MeshInstance3D.new()
 		strut.mesh = BoxMesh.new()
-		strut.position = Vector3(0.40 * side, 0.55, -0.45)
-		strut.rotation = Vector3(0.5, 0, -0.45 * side)
-		strut.scale = Vector3(0.03, 0.62, 0.03)
+		strut.position = Vector3(0.55 * side, 0.55, -0.50)
+		strut.rotation = Vector3(0.55, 0, -0.55 * side)
+		strut.scale = Vector3(0.022, 0.62, 0.022)
 		strut.material_override = dark
 		_cockpit.add_child(strut)
 
 	# Hologram pedestal + globe (left side, like the sketch).
 	var ped := MeshInstance3D.new()
 	var ped_m := CylinderMesh.new()
-	ped_m.top_radius = 0.05
-	ped_m.bottom_radius = 0.07
-	ped_m.height = 0.07
+	ped_m.top_radius = 0.032
+	ped_m.bottom_radius = 0.045
+	ped_m.height = 0.045
 	ped.mesh = ped_m
-	ped.position = Vector3(-0.30, 0.40, -0.90)
+	ped.position = Vector3(-0.32, 0.255, -1.14)
 	ped.material_override = dark
 	_cockpit.add_child(ped)
 
@@ -530,14 +530,14 @@ func _build_cockpit() -> void:
 	_holo_mat.shader = preload("res://shaders/hologram.gdshader")
 	_holo_mat.set_shader_parameter("map_tex", _build_map_texture())
 	var globe := SphereMesh.new()
-	globe.radius = 0.14
-	globe.height = 0.28
+	globe.radius = 0.062
+	globe.height = 0.124
 	globe.radial_segments = 48
 	globe.rings = 24
 	_holo = MeshInstance3D.new()
 	_holo.mesh = globe
 	_holo.material_override = _holo_mat
-	_holo.position = Vector3(-0.30, 0.60, -0.90)
+	_holo.position = Vector3(-0.32, 0.345, -1.14)
 	_holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_cockpit.add_child(_holo)
 
