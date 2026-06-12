@@ -94,13 +94,14 @@ void fragment() {
 			float wet = smoothstep(0.14, 0.36, e.r);
 			col *= 1.0 - 0.30 * wet;
 			rough = mix(rough, 0.55, wet);
-			// Streams in the flow lines: turquoise on gentle reaches,
-			// whitewater where the channel is steep.
-			float stream = smoothstep(0.33, 0.50, e.r);
-			float steepness = smoothstep(0.22, 0.5, slope);
-			vec3 water_c = mix(vec3(0.13, 0.46, 0.45), vec3(0.78, 0.86, 0.88), steepness);
-			col = mix(col, water_c, stream * 0.9);
-			rough = mix(rough, 0.15, stream * (1.0 - steepness));
+			// Streams in the flow lines. Water only POOLS on near-flat
+			// ground — painting it on slopes leaves disconnected turquoise
+			// "holes" on hillsides; there the flow just darkens the rock
+			// (the wet term above already does that).
+			float stream = smoothstep(0.38, 0.55, e.r)
+				* (1.0 - smoothstep(0.14, 0.26, slope));
+			col = mix(col, vec3(0.13, 0.46, 0.45), stream * 0.9);
+			rough = mix(rough, 0.15, stream);
 		}
 	}
 

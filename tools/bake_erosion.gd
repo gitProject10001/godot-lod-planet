@@ -336,6 +336,15 @@ func _init() -> void:
 			mx2 = maxf(mx2, maxf(flow[i + n - 1], flow[i + n + 1]))
 			fdil[i] = maxf(flow[i], mx2 * 0.82)
 	flow = fdil
+	# One smoothing pass so channels read as connected lines, not dots.
+	var fblur := flow.duplicate()
+	for y in range(1, n - 1):
+		var row := y * n
+		for x in range(1, n - 1):
+			var i := row + x
+			fblur[i] = flow[i] * 0.4 + (flow[i - 1] + flow[i + 1]
+				+ flow[i - n] + flow[i + n]) * 0.15
+	flow = fblur
 	for y in range(n):
 		for x in range(n):
 			var i := y * n + x
