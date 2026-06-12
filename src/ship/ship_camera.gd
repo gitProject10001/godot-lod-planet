@@ -4,7 +4,10 @@ extends Camera3D
 ## and a small impact shake. Lives directly under the Universe node so the
 ## floating-origin rebase moves it together with the ship.
 
+const COCKPIT_EYE := Vector3(0, 0.52, -0.42)
+
 var target: Ship
+var cockpit := false              # first-person (rigid) vs chase
 var shake := 0.0
 
 var _smooth_basis := Basis()
@@ -39,7 +42,11 @@ func is_free_looking() -> bool:
 func _process(dt: float) -> void:
 	if target == null:
 		return
-	_smooth_basis = _smooth_basis.slerp(target.global_transform.basis, 1.0 - exp(-7.0 * dt)).orthonormalized()
+	if cockpit:
+		# Rigid head attach: the cockpit must not lag behind the hull.
+		_smooth_basis = target.global_transform.basis
+	else:
+		_smooth_basis = _smooth_basis.slerp(target.global_transform.basis, 1.0 - exp(-7.0 * dt)).orthonormalized()
 	if not Input.is_key_pressed(KEY_CTRL):
 		var k := 1.0 - exp(-9.0 * dt)
 		_look_yaw = lerpf(_look_yaw, 0.0, k)
@@ -47,7 +54,10 @@ func _process(dt: float) -> void:
 	shake = maxf(shake - 2.4 * dt, 0.0)
 	_update_pose(false)
 	var speed := target.velocity.length()
-	fov = 70.0 + 22.0 * clampf(speed / 520.0, 0.0, 1.0)
+	if cockpit:
+		fov = 78.0 + 12.0 * clampf(speed / 520.0, 0.0, 1.0)
+	else:
+		fov = 70.0 + 22.0 * clampf(speed / 520.0, 0.0, 1.0)
 
 
 func _update_pose(_instant: bool) -> void:
@@ -57,6 +67,10 @@ func _update_pose(_instant: bool) -> void:
 	if absf(_look_yaw) > 0.0001 or absf(_look_pitch) > 0.0001:
 		eb = eb.rotated(eb.y, _look_yaw)
 		eb = eb.rotated(eb.x, _look_pitch)
+	if cockpit:
+		global_transform = Transform3D(eb.orthonormalized(),
+			anchor + target.global_transform.basis * COCKPIT_EYE)
+		return
 	var offset := eb * Vector3(0, 2.1, 7.8)
 	var pos := anchor + offset
 	if shake > 0.0:

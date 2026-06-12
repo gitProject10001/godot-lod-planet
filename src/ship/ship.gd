@@ -64,6 +64,16 @@ var _muzzle_side := 1.0
 
 var _trail: GPUParticles3D
 var _visual: Node3D
+var _cockpit: Node3D
+var _stick: Node3D
+var _holo: MeshInstance3D
+var _holo_mat: ShaderMaterial
+var _canopy: MeshInstance3D
+var _fuselage: MeshInstance3D
+var _nose: MeshInstance3D
+var cockpit_mode := false
+var hologram_on := true
+var beacon_ref: Node3D = null
 
 
 func _ready() -> void:
@@ -371,13 +381,13 @@ func _build_visual() -> void:
 	glow_mat.emission_energy_multiplier = 5.0
 
 	# Fuselage
-	_add_part(BoxMesh.new(), hull_mat, Vector3(0, 0, 0.9), Vector3.ZERO, Vector3(1.7, 0.78, 3.2))
+	_fuselage = _add_part(BoxMesh.new(), hull_mat, Vector3(0, 0, 0.9), Vector3.ZERO, Vector3(1.7, 0.78, 3.2))
 	# Nose
 	var nose := PrismMesh.new()
 	nose.size = Vector3(1.5, 2.6, 0.72)
-	_add_part(nose, hull_mat, Vector3(0, 0.0, -2.0), Vector3(-PI / 2.0, 0, 0), Vector3.ONE)
+	_nose = _add_part(nose, hull_mat, Vector3(0, 0.0, -2.0), Vector3(-PI / 2.0, 0, 0), Vector3.ONE)
 	# Canopy
-	_add_part(SphereMesh.new(), glass_mat, Vector3(0, 0.42, -0.6), Vector3.ZERO, Vector3(0.55, 0.30, 0.95))
+	_canopy = _add_part(SphereMesh.new(), glass_mat, Vector3(0, 0.42, -0.6), Vector3.ZERO, Vector3(0.55, 0.30, 0.95))
 	# Wings (swept)
 	_add_part(BoxMesh.new(), hull_mat, Vector3(2.6, -0.08, 1.0), Vector3(0, -0.30, -0.06), Vector3(3.6, 0.10, 1.5))
 	_add_part(BoxMesh.new(), hull_mat, Vector3(-2.6, -0.08, 1.0), Vector3(0, 0.30, 0.06), Vector3(3.6, 0.10, 1.5))
@@ -433,6 +443,165 @@ func _build_visual() -> void:
 	_trail.draw_pass_1 = quad
 	_visual.add_child(_trail)
 
+	_build_cockpit()
+
+
+## Interior set, visible only in first person (V): console with emissive
+## screens, input-tilting control stick, canopy struts, and the holographic
+## planet globe (M) — kept world-aligned so its geography and blips always
+## match the real planet below.
+func _build_cockpit() -> void:
+	_cockpit = Node3D.new()
+	_cockpit.name = "Cockpit"
+	_cockpit.visible = false
+	_visual.add_child(_cockpit)
+
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color(0.10, 0.11, 0.13)
+	dark.roughness = 0.7
+
+	var console := MeshInstance3D.new()
+	console.mesh = BoxMesh.new()
+	console.position = Vector3(0, 0.30, -1.02)
+	console.rotation.x = -0.28
+	console.scale = Vector3(0.86, 0.16, 0.42)
+	console.material_override = dark
+	_cockpit.add_child(console)
+
+	for s in [[-0.20, Color(0.25, 0.9, 1.0)], [0.18, Color(1.0, 0.62, 0.22)]]:
+		var scr := MeshInstance3D.new()
+		scr.mesh = BoxMesh.new()
+		scr.position = Vector3(s[0], 0.395, -0.97)
+		scr.rotation.x = -0.28
+		scr.scale = Vector3(0.27, 0.012, 0.17)
+		var sm := StandardMaterial3D.new()
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm.albedo_color = s[1]
+		sm.emission_enabled = true
+		sm.emission = s[1]
+		sm.emission_energy_multiplier = 1.6
+		scr.material_override = sm
+		_cockpit.add_child(scr)
+
+	# Control stick on a pivot so it tilts around its base with your input.
+	_stick = Node3D.new()
+	_stick.position = Vector3(0.24, 0.25, -0.74)
+	_cockpit.add_child(_stick)
+	var rod := MeshInstance3D.new()
+	var rod_m := CylinderMesh.new()
+	rod_m.top_radius = 0.014
+	rod_m.bottom_radius = 0.020
+	rod_m.height = 0.20
+	rod.mesh = rod_m
+	rod.position = Vector3(0, 0.10, 0)
+	rod.material_override = dark
+	_stick.add_child(rod)
+	var knob := MeshInstance3D.new()
+	var knob_m := SphereMesh.new()
+	knob_m.radius = 0.032
+	knob_m.height = 0.064
+	knob.mesh = knob_m
+	knob.position = Vector3(0, 0.21, 0)
+	knob.material_override = dark
+	_stick.add_child(knob)
+
+	# Canopy frame struts.
+	for side in [-1.0, 1.0]:
+		var strut := MeshInstance3D.new()
+		strut.mesh = BoxMesh.new()
+		strut.position = Vector3(0.40 * side, 0.55, -0.45)
+		strut.rotation = Vector3(0.5, 0, -0.45 * side)
+		strut.scale = Vector3(0.03, 0.62, 0.03)
+		strut.material_override = dark
+		_cockpit.add_child(strut)
+
+	# Hologram pedestal + globe (left side, like the sketch).
+	var ped := MeshInstance3D.new()
+	var ped_m := CylinderMesh.new()
+	ped_m.top_radius = 0.05
+	ped_m.bottom_radius = 0.07
+	ped_m.height = 0.07
+	ped.mesh = ped_m
+	ped.position = Vector3(-0.30, 0.40, -0.90)
+	ped.material_override = dark
+	_cockpit.add_child(ped)
+
+	_holo_mat = ShaderMaterial.new()
+	_holo_mat.shader = preload("res://shaders/hologram.gdshader")
+	_holo_mat.set_shader_parameter("map_tex", _build_map_texture())
+	var globe := SphereMesh.new()
+	globe.radius = 0.14
+	globe.height = 0.28
+	globe.radial_segments = 48
+	globe.rings = 24
+	_holo = MeshInstance3D.new()
+	_holo.mesh = globe
+	_holo.material_override = _holo_mat
+	_holo.position = Vector3(-0.30, 0.60, -0.90)
+	_holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_cockpit.add_child(_holo)
+
+
+## Bake a small lat-long colour map of the whole planet for the hologram
+## (coarse sampling spacing: macro shape only, ~0.3 s once at startup).
+func _build_map_texture() -> ImageTexture:
+	var w := 192
+	var hg := 96
+	var img := Image.create(w, hg, false, Image.FORMAT_RGB8)
+	for y in range(hg):
+		var lat := PI * (float(y) + 0.5) / float(hg)
+		var sy := sin(lat)
+		var cy := cos(lat)
+		for x in range(w):
+			var lon := TAU * (float(x) + 0.5) / float(w) - PI
+			var dir := Vector3(sy * cos(lon), cy, sy * sin(lon))
+			var h := planet.gen.height_at(dir, 60.0)
+			var col: Color
+			if h < 0.0:
+				col = Color(0.05, 0.16, 0.32).lerp(
+					Color(0.10, 0.38, 0.50), clampf(1.0 + h / 220.0, 0.0, 1.0))
+			elif h < 8.0:
+				col = Color(0.72, 0.68, 0.48)
+			elif h < 140.0:
+				col = Color(0.18, 0.48, 0.24)
+			elif h < 280.0:
+				col = Color(0.45, 0.38, 0.30)
+			else:
+				col = Color(0.90, 0.93, 0.95)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+
+## V: first-person cockpit <-> third-person chase. Exterior shell pieces
+## that would block the eye are hidden inside; interior appears.
+func set_cockpit_mode(on: bool) -> void:
+	cockpit_mode = on
+	_cockpit.visible = on
+	_canopy.visible = not on
+	_fuselage.visible = not on
+	_nose.visible = not on
+	if camera != null:
+		camera.cockpit = on
+
+
+func toggle_hologram() -> void:
+	hologram_on = not hologram_on
+	_holo.visible = hologram_on
+
+
+func _process(_dt: float) -> void:
+	if _holo != null and cockpit_mode and hologram_on:
+		# World-align the globe (planet never rotates, so world == planet
+		# frame): geography and blips stay true while the ship banks.
+		_holo.global_transform.basis = Basis.IDENTITY.scaled(Vector3.ONE)
+		var pdir := (global_position - planet.global_position).normalized()
+		_holo_mat.set_shader_parameter("ship_dir", pdir)
+		if beacon_ref != null:
+			_holo_mat.set_shader_parameter("beacon_dir",
+				(beacon_ref.global_position - planet.global_position).normalized())
+	if _stick != null and cockpit_mode:
+		_stick.rotation = Vector3(-_ang_vel.x * 0.16, 0.0, -_ang_vel.z * 0.10)
+
 
 func _trail_gradient() -> GradientTexture1D:
 	var grad := Gradient.new()
@@ -443,7 +612,7 @@ func _trail_gradient() -> GradientTexture1D:
 	return gt
 
 
-func _add_part(mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3, scl: Vector3) -> void:
+func _add_part(mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3, scl: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
@@ -451,3 +620,4 @@ func _add_part(mesh: Mesh, mat: Material, pos: Vector3, rot: Vector3, scl: Vecto
 	mi.rotation = rot
 	mi.scale = scl
 	_visual.add_child(mi)
+	return mi

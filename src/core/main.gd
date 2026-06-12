@@ -79,6 +79,7 @@ func _ready() -> void:
 
 	_spawn_drones()
 	_spawn_beacon()
+	ship.beacon_ref = beacon
 
 	origin = FloatingOrigin.new()
 	origin.name = "FloatingOrigin"
@@ -125,6 +126,10 @@ func _input(event: InputEvent) -> void:
 			ship.assist = not ship.assist
 		elif event.keycode == KEY_Y:
 			ship.invert_pitch = not ship.invert_pitch
+		elif event.keycode == KEY_V and pilot == null:
+			ship.set_cockpit_mode(not ship.cockpit_mode)
+		elif event.keycode == KEY_M:
+			ship.toggle_hologram()
 		elif event.keycode == KEY_P:
 			# Debug: tint the erosion patch magenta to correlate artifacts.
 			_tint_patch = not _tint_patch
@@ -310,6 +315,10 @@ func _setup_probe(probe: String) -> void:
 		"ascent":
 			ship.autopilot = true
 			Engine.time_scale = 2.0
+		"cockpit":
+			var hc := planet.gen.height_at(up)
+			_freeze_at(up * (r + hc + 320.0), east, up)
+			ship.set_cockpit_mode(true)
 		"walk":
 			# Park on the ground, step out, look back at the ship.
 			var hw := maxf(planet.gen.height_at(up), 0.0)

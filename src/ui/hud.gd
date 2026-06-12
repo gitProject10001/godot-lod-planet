@@ -246,6 +246,8 @@ func _draw_help(sz: Vector2) -> void:
 		"LMB          fire cannons",
 		"T            flight assist <-> drift (Newtonian)",
 		"Y            invert mouse pitch",
+		"V            cockpit (first person) <-> chase view",
+		"M            holographic planet map (in cockpit)",
 		"SPACE (low)  VTOL vertical thruster — vertical take-off & landing",
 		"F            land + stop, then F to walk (first person); F at ship to board",
 		"R            respawn when destroyed",
