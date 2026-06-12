@@ -475,8 +475,8 @@ func _build_cockpit() -> void:
 	for side in [-1.0, 1.0]:
 		var wall := MeshInstance3D.new()
 		wall.mesh = BoxMesh.new()
-		wall.position = Vector3(0.45 * side, 0.40, -0.42)
-		wall.scale = Vector3(0.06, 0.28, 1.45)
+		wall.position = Vector3(0.45 * side, 0.33, -0.42)
+		wall.scale = Vector3(0.06, 0.20, 1.45)
 		wall.material_override = dark2
 		_cockpit.add_child(wall)
 
@@ -490,18 +490,18 @@ func _build_cockpit() -> void:
 	# Dash: rises above the hull line so it reads from the seat.
 	var console := MeshInstance3D.new()
 	console.mesh = BoxMesh.new()
-	console.position = Vector3(0, 0.42, -1.05)
+	console.position = Vector3(0, 0.30, -1.22)
 	console.rotation.x = -0.30
-	console.scale = Vector3(0.86, 0.15, 0.30)
+	console.scale = Vector3(0.86, 0.12, 0.28)
 	console.material_override = dark
 	_cockpit.add_child(console)
 
 	for s in [[-0.20, Color(0.25, 0.9, 1.0)], [0.18, Color(1.0, 0.62, 0.22)]]:
 		var scr := MeshInstance3D.new()
 		scr.mesh = BoxMesh.new()
-		scr.position = Vector3(s[0], 0.495, -1.00)
+		scr.position = Vector3(s[0], 0.365, -1.17)
 		scr.rotation.x = -0.30
-		scr.scale = Vector3(0.24, 0.010, 0.115)
+		scr.scale = Vector3(0.24, 0.010, 0.105)
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		sm.albedo_color = s[1]
@@ -513,7 +513,7 @@ func _build_cockpit() -> void:
 
 	# Control stick on a pivot so it tilts around its base with your input.
 	_stick = Node3D.new()
-	_stick.position = Vector3(0.27, 0.29, -0.75)
+	_stick.position = Vector3(0.27, 0.25, -0.80)
 	_cockpit.add_child(_stick)
 	var rod := MeshInstance3D.new()
 	var rod_m := CylinderMesh.new()
@@ -550,7 +550,7 @@ func _build_cockpit() -> void:
 	ped_m.bottom_radius = 0.045
 	ped_m.height = 0.04
 	ped.mesh = ped_m
-	ped.position = Vector3(-0.31, 0.50, -0.98)
+	ped.position = Vector3(-0.31, 0.38, -1.16)
 	ped.material_override = dark
 	_cockpit.add_child(ped)
 
@@ -565,7 +565,7 @@ func _build_cockpit() -> void:
 	_holo = MeshInstance3D.new()
 	_holo.mesh = globe
 	_holo.material_override = _holo_mat
-	_holo.position = Vector3(-0.31, 0.585, -0.98)
+	_holo.position = Vector3(-0.31, 0.465, -1.16)
 	_holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_cockpit.add_child(_holo)
 
