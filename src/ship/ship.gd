@@ -459,21 +459,49 @@ func _build_cockpit() -> void:
 	var dark := StandardMaterial3D.new()
 	dark.albedo_color = Color(0.10, 0.11, 0.13)
 	dark.roughness = 0.7
+	var dark2 := StandardMaterial3D.new()
+	dark2.albedo_color = Color(0.15, 0.16, 0.19)
+	dark2.roughness = 0.85
 
+	# Cockpit TUB: interior surfaces everywhere the eye can look down or
+	# back, so the exterior shell can be hidden with no see-through holes.
+	var floor_p := MeshInstance3D.new()
+	floor_p.mesh = BoxMesh.new()
+	floor_p.position = Vector3(0, 0.26, -0.42)
+	floor_p.scale = Vector3(0.92, 0.05, 1.45)
+	floor_p.material_override = dark2
+	_cockpit.add_child(floor_p)
+
+	for side in [-1.0, 1.0]:
+		var wall := MeshInstance3D.new()
+		wall.mesh = BoxMesh.new()
+		wall.position = Vector3(0.45 * side, 0.40, -0.42)
+		wall.scale = Vector3(0.06, 0.28, 1.45)
+		wall.material_override = dark2
+		_cockpit.add_child(wall)
+
+	var bulkhead := MeshInstance3D.new()
+	bulkhead.mesh = BoxMesh.new()
+	bulkhead.position = Vector3(0, 0.46, 0.32)
+	bulkhead.scale = Vector3(0.92, 0.46, 0.07)
+	bulkhead.material_override = dark2
+	_cockpit.add_child(bulkhead)
+
+	# Dash: rises above the hull line so it reads from the seat.
 	var console := MeshInstance3D.new()
 	console.mesh = BoxMesh.new()
-	console.position = Vector3(0, 0.20, -1.20)
+	console.position = Vector3(0, 0.42, -1.05)
 	console.rotation.x = -0.30
-	console.scale = Vector3(0.84, 0.09, 0.34)
+	console.scale = Vector3(0.86, 0.15, 0.30)
 	console.material_override = dark
 	_cockpit.add_child(console)
 
 	for s in [[-0.20, Color(0.25, 0.9, 1.0)], [0.18, Color(1.0, 0.62, 0.22)]]:
 		var scr := MeshInstance3D.new()
 		scr.mesh = BoxMesh.new()
-		scr.position = Vector3(s[0], 0.258, -1.16)
+		scr.position = Vector3(s[0], 0.495, -1.00)
 		scr.rotation.x = -0.30
-		scr.scale = Vector3(0.23, 0.010, 0.12)
+		scr.scale = Vector3(0.24, 0.010, 0.115)
 		var sm := StandardMaterial3D.new()
 		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		sm.albedo_color = s[1]
@@ -485,15 +513,15 @@ func _build_cockpit() -> void:
 
 	# Control stick on a pivot so it tilts around its base with your input.
 	_stick = Node3D.new()
-	_stick.position = Vector3(0.27, 0.14, -0.98)
+	_stick.position = Vector3(0.27, 0.29, -0.75)
 	_cockpit.add_child(_stick)
 	var rod := MeshInstance3D.new()
 	var rod_m := CylinderMesh.new()
 	rod_m.top_radius = 0.011
 	rod_m.bottom_radius = 0.016
-	rod_m.height = 0.14
+	rod_m.height = 0.15
 	rod.mesh = rod_m
-	rod.position = Vector3(0, 0.07, 0)
+	rod.position = Vector3(0, 0.075, 0)
 	rod.material_override = dark
 	_stick.add_child(rod)
 	var knob := MeshInstance3D.new()
@@ -501,7 +529,7 @@ func _build_cockpit() -> void:
 	knob_m.radius = 0.022
 	knob_m.height = 0.044
 	knob.mesh = knob_m
-	knob.position = Vector3(0, 0.15, 0)
+	knob.position = Vector3(0, 0.16, 0)
 	knob.material_override = dark
 	_stick.add_child(knob)
 
@@ -509,20 +537,20 @@ func _build_cockpit() -> void:
 	for side in [-1.0, 1.0]:
 		var strut := MeshInstance3D.new()
 		strut.mesh = BoxMesh.new()
-		strut.position = Vector3(0.55 * side, 0.55, -0.50)
+		strut.position = Vector3(0.55 * side, 0.62, -0.50)
 		strut.rotation = Vector3(0.55, 0, -0.55 * side)
 		strut.scale = Vector3(0.022, 0.62, 0.022)
 		strut.material_override = dark
 		_cockpit.add_child(strut)
 
-	# Hologram pedestal + globe (left side, like the sketch).
+	# Hologram pedestal + globe (left side of the dash, like the sketch).
 	var ped := MeshInstance3D.new()
 	var ped_m := CylinderMesh.new()
 	ped_m.top_radius = 0.032
 	ped_m.bottom_radius = 0.045
-	ped_m.height = 0.045
+	ped_m.height = 0.04
 	ped.mesh = ped_m
-	ped.position = Vector3(-0.32, 0.255, -1.14)
+	ped.position = Vector3(-0.31, 0.50, -0.98)
 	ped.material_override = dark
 	_cockpit.add_child(ped)
 
@@ -537,7 +565,7 @@ func _build_cockpit() -> void:
 	_holo = MeshInstance3D.new()
 	_holo.mesh = globe
 	_holo.material_override = _holo_mat
-	_holo.position = Vector3(-0.32, 0.345, -1.14)
+	_holo.position = Vector3(-0.31, 0.585, -0.98)
 	_holo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_cockpit.add_child(_holo)
 
@@ -572,13 +600,17 @@ func _build_map_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-## V: first-person cockpit <-> third-person chase. The exterior stays fully
-## visible: the eye sits above the hull and inside the canopy glass, whose
-## back-face culling makes it see-through from within (hiding shell pieces
-## left "transparent plane" holes when looking around).
+## V: first-person cockpit <-> third-person chase. Inside, the fuselage
+## roof/nose/canopy are hidden (otherwise the view-down is their flat grey
+## top); the cockpit TUB provides interior surfaces in every downward and
+## rearward direction, so there are no see-through holes. Wings, tail and
+## nacelles stay visible outside the coaming.
 func set_cockpit_mode(on: bool) -> void:
 	cockpit_mode = on
 	_cockpit.visible = on
+	_canopy.visible = not on
+	_fuselage.visible = not on
+	_nose.visible = not on
 	if camera != null:
 		camera.cockpit = on
 
