@@ -11,6 +11,7 @@ uniform float planet_radius = 6000.0;
 uniform float snow_base = 240.0;
 uniform sampler3D macro_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
+uniform sampler2D detail_normal2 : hint_normal, repeat_enable, filter_linear_mipmap;
 
 // Baked droplet-erosion data (R=flow, G=deposit, B=erosion, A=edge mask),
 // mapped with the same exponential map the baker and height function use.
@@ -21,6 +22,22 @@ uniform vec3 e_center = vec3(0.0, 1.0, 0.0);
 uniform vec3 e_t1 = vec3(1.0, 0.0, 0.0);
 uniform vec3 e_t2 = vec3(0.0, 0.0, 1.0);
 uniform float e_extent = 3000.0;
+// Second patch slot (non-overlapping; first hit wins).
+uniform bool erosion_on2 = false;
+uniform sampler2D erosion_tex2 : filter_linear, repeat_disable;
+uniform vec3 e_center2 = vec3(0.0, -1.0, 0.0);
+uniform vec3 e_t1_2 = vec3(1.0, 0.0, 0.0);
+uniform vec3 e_t2_2 = vec3(0.0, 0.0, 1.0);
+uniform float e_extent2 = 3000.0;
+
+// Exponential-map patch UV (matches baker and height function exactly).
+vec2 patch_uv(vec3 d, vec3 c, vec3 t1v, vec3 t2v, float ext) {
+	float ct = dot(d, c);
+	float th = acos(clamp(ct, -1.0, 1.0));
+	float kk = th > 1e-5 ? th / sin(th) : 1.0;
+	vec2 uvm = vec2(dot(d, t1v), dot(d, t2v)) * kk * planet_radius;
+	return uvm / (2.0 * ext) + 0.5;
+}
 
 uniform vec3 col_grass : source_color = vec3(0.207, 0.366, 0.166);
 uniform vec3 col_forest : source_color = vec3(0.105, 0.235, 0.112);
@@ -67,14 +84,26 @@ void fragment() {
 
 	// ---- baked hydraulic-erosion shading: the albedo follows the water's
 	// history, which is most of what makes eroded terrain read as real.
-	if (erosion_on) {
-		float ct = dot(dir, e_center);
-		float th = acos(clamp(ct, -1.0, 1.0));
-		float kk = th > 1e-5 ? th / sin(th) : 1.0;
-		vec2 uvm = vec2(dot(dir, e_t1), dot(dir, e_t2)) * kk * planet_radius;
-		vec2 euv = uvm / (2.0 * e_extent) + 0.5;
-		if (euv.x > 0.0 && euv.y > 0.0 && euv.x < 1.0 && euv.y < 1.0 && h > 0.5) {
-			vec4 e = texture(erosion_tex, euv);
+	// Select whichever patch covers this point (first hit wins), then run
+	// one shared shading body.
+	{
+		vec4 e = vec4(0.0);
+		bool e_ok = false;
+		if (erosion_on) {
+			vec2 euv = patch_uv(dir, e_center, e_t1, e_t2, e_extent);
+			if (euv.x > 0.0 && euv.y > 0.0 && euv.x < 1.0 && euv.y < 1.0) {
+				e = texture(erosion_tex, euv);
+				e_ok = e.a > 0.003;
+			}
+		}
+		if (!e_ok && erosion_on2) {
+			vec2 euv2 = patch_uv(dir, e_center2, e_t1_2, e_t2_2, e_extent2);
+			if (euv2.x > 0.0 && euv2.y > 0.0 && euv2.x < 1.0 && euv2.y < 1.0) {
+				e = texture(erosion_tex2, euv2);
+				e_ok = e.a > 0.003;
+			}
+		}
+		if (e_ok && h > 0.5) {
 			if (patch_tint) {
 				col = mix(col, vec3(0.85, 0.10, 0.75), 0.35 * e.a);
 			}
@@ -125,6 +154,14 @@ void fragment() {
 		vec2 pert = (texture(detail_normal, pp.zy).rg * 2.0 - 1.0) * aw.x
 			+ (texture(detail_normal, pp.xz).rg * 2.0 - 1.0) * aw.y
 			+ (texture(detail_normal, pp.xy).rg * 2.0 - 1.0) * aw.z;
+		// Second, finer layer (~0.9 m features) for on-foot / landing range.
+		float d2s = exp(-vdist / 120.0);
+		if (d2s > 0.02) {
+			vec3 p2 = v_lpos / 0.9;
+			pert += ((texture(detail_normal2, p2.zy).rg * 2.0 - 1.0) * aw.x
+				+ (texture(detail_normal2, p2.xz).rg * 2.0 - 1.0) * aw.y
+				+ (texture(detail_normal2, p2.xy).rg * 2.0 - 1.0) * aw.z) * d2s * 0.8;
+		}
 		vec3 up_ref = abs(wn.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 		vec3 tgt = normalize(cross(wn, up_ref));
 		vec3 btg = cross(wn, tgt);

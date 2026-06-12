@@ -55,6 +55,17 @@ into pure Newtonian flight — to reach orbit, pitch over after launch and
 boost until your horizontal speed passes the orbital velocity readout
 (~230 m/s near the surface).
 
+## VR (Quest 3, PCVR)
+
+Connect the headset via Quest Link / Air Link (or Steam Link) with the
+Meta OpenXR runtime active, then launch the game normally. You'll see
+`[vr] OpenXR initialised — VR cockpit active` in the console and find
+yourself seated in the cockpit with free head-look; the ship is flown
+with mouse/keyboard exactly as on flat screen, and the HUD appears on a
+panel above the dash. Without a headset (or with `-- --no-vr`) the game
+runs flat as always. Comfort note: it's smooth cockpit motion — start
+with gentle flying if you're sensitive to vection.
+
 ## Dev probes (verification rig)
 
 The game can drive and screenshot itself:

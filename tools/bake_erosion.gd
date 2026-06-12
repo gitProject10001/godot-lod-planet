@@ -52,6 +52,8 @@ var extent := 3000.0           # half-size, metres (6 km patch)
 var droplets := 120000
 var thermal_iters := 30
 var time_test := 0
+var center_mode := "spawn"     # spawn | peak (tallest mountain on the planet)
+var out_path := ErosionPatch.RUNTIME_PATH
 
 
 func _init() -> void:
@@ -66,11 +68,31 @@ func _init() -> void:
 			thermal_iters = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--time-test="):
 			time_test = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--center="):
+			center_mode = arg.get_slice("=", 1)
+		elif arg.begins_with("--out="):
+			out_path = arg.get_slice("=", 1)
 
 	var cfg := PlanetConfig.new()
 	var gen := TerrainGenerator.new(cfg, false)   # no patch: bake from base terrain
 	gen.include_detail = false                    # droplets see the smooth macro surface
-	var center := gen.find_spawn_site()
+	var center: Vector3
+	if center_mode == "peak":
+		# Tallest mountain on the planet: erode the big ranges too.
+		var best_h := -1e9
+		center = Vector3.UP
+		for k in range(4000):
+			var t := float(k) / 4000.0
+			var inc := acos(1.0 - 2.0 * t)
+			var az := TAU * 0.61803398875 * float(k)
+			var d := Vector3(sin(inc) * cos(az), cos(inc), sin(inc) * sin(az))
+			var hh := gen.height_at(d)
+			if hh > best_h:
+				best_h = hh
+				center = d
+		print("[bake] peak center, h=%.0fm" % best_h)
+	else:
+		center = gen.find_spawn_site()
 	var t1 := center.cross(Vector3.UP).normalized()
 	var t2 := center.cross(t1).normalized()
 	print("[bake] patch center ", center, "  grid ", grid_n, "  extent ", extent)
@@ -393,6 +415,56 @@ func _init() -> void:
 		h[i] -= cn * cn * (12.0 / hrange)
 	print("[bake] D8 flow routing in %.1fs (max drainage %d cells)"
 		% [(Time.get_ticks_msec() - t_start) / 1000.0, int(amax)])
+
+	# --- Floodplains: broad, nearly level valleys around big rivers ------
+	# Build a "plain level" field by outward min-dilation from strong
+	# channels (each step a cell may adopt a neighbour's plain level plus a
+	# gentle rise), then relax terrain down toward it. Plain width emerges
+	# from iterations x rise; strength fades with distance, so the plains
+	# blend back into the hillsides.
+	t_start = Time.get_ticks_msec()
+	var plain := PackedFloat32Array()
+	plain.resize(n * n)
+	var pstr := PackedFloat32Array()
+	pstr.resize(n * n)
+	var rise := 0.8 / hrange
+	var seeded := 0
+	for i in range(n * n):
+		var cn2 := clampf((log(1.0 + acc[i]) - c_lo) / maxf(c_hi - c_lo, 1e-4), 0.0, 1.0)
+		if cn2 > 0.22:
+			plain[i] = h[i] + 1.0 / hrange
+			pstr[i] = clampf((cn2 - 0.22) / 0.5, 0.0, 1.0)
+			seeded += 1
+		else:
+			plain[i] = 1e9
+			pstr[i] = 0.0
+	for k3 in range(6):
+		for y in range(1, n - 1):
+			var row := y * n
+			for x in range(1, n - 1):
+				var i := row + x
+				var cand: float = plain[i - 1]
+				var cs: float = pstr[i - 1]
+				if plain[i + 1] < cand:
+					cand = plain[i + 1]
+					cs = pstr[i + 1]
+				if plain[i - n] < cand:
+					cand = plain[i - n]
+					cs = pstr[i - n]
+				if plain[i + n] < cand:
+					cand = plain[i + n]
+					cs = pstr[i + n]
+				cand += rise
+				if cand < plain[i]:
+					plain[i] = cand
+					pstr[i] = maxf(pstr[i], cs * 0.84)
+	var plained := 0
+	for i in range(n * n):
+		if pstr[i] > 0.01 and h[i] > plain[i]:
+			h[i] = lerpf(h[i], plain[i], pstr[i] * 0.85)
+			plained += 1
+	print("[bake] floodplains in %.1fs (%d seeds, %d cells lowered)"
+		% [(Time.get_ticks_msec() - t_start) / 1000.0, seeded, plained])
 	if time_test > 0:
 		print("[bake] time-test only, exiting")
 		quit(0)
@@ -523,7 +595,7 @@ func _init() -> void:
 	patch.mask = mask
 
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://data"))
-	var err := ResourceSaver.save(patch, ErosionPatch.RUNTIME_PATH)
+	var err := ResourceSaver.save(patch, out_path)
 	var dmin_m := 1e9
 	var dmax_m := -1e9
 	var worst_step := 0.0
@@ -533,7 +605,7 @@ func _init() -> void:
 		if i % n != n - 1:
 			worst_step = maxf(worst_step, absf(delta[i + 1] - delta[i]))
 	print("[bake] saved %s (err=%d)  habs range %.1f .. %.1f m  worst texel step %.1f m" %
-		[ErosionPatch.RUNTIME_PATH, err, dmin_m, dmax_m, worst_step])
+		[out_path, err, dmin_m, dmax_m, worst_step])
 	quit(0)
 
 

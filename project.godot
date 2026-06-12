@@ -33,6 +33,11 @@ window/size/viewport_height=900
 
 anti_aliasing/quality/msaa_3d=1
 
+[xr]
+
+openxr/enabled=true
+shaders/enabled=true
+
 [shader_globals]
 
 sun_dir={

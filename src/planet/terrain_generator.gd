@@ -21,9 +21,15 @@ var radius: float
 var max_h: float
 var floor_d: float
 
-## Baked droplet-erosion layer (see tools/bake_erosion.gd). Loaded once,
+## Baked droplet-erosion layers (see tools/bake_erosion.gd). Loaded once,
 ## read-only afterwards -> safe to sample from mesher worker threads.
-var patch: ErosionPatch = null
+## Patches are placed non-overlapping; the first whose mask covers a
+## direction wins. `patch` keeps the old single-patch API (slot 0).
+const PATCH_PATHS := [ErosionPatch.RUNTIME_PATH, "res://data/erosion_patch2.res"]
+var patches: Array = []
+var patch: ErosionPatch:
+	get:
+		return null if patches.is_empty() else patches[0]
 
 ## The erosion baker turns this off so droplets simulate on the smooth macro
 ## surface; at runtime the metre-scale octaves are added on top of the bake.
@@ -51,8 +57,10 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	var s := cfg.terrain_seed
 	# NOTE: no autoload references in this class 窶・it must compile in
 	# --script mode (baker, diagnostics) where autoloads don't exist.
-	if use_patch and ResourceLoader.exists(ErosionPatch.RUNTIME_PATH):
-		patch = ResourceLoader.load(ErosionPatch.RUNTIME_PATH)
+	if use_patch:
+		for path in PATCH_PATHS:
+			if ResourceLoader.exists(path):
+				patches.append(ResourceLoader.load(path))
 
 	# Domain warp MUST NOT fold: keep amplitude*frequency*2pi (times the
 	# fractal octave sum!) well under 1, or the warped field develops
@@ -250,12 +258,18 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	# perfect cancellation, which blur/LOD filtering break differently per
 	# LOD 窶・that mismatch was a stubborn source of high-LOD spike fields.)
 	var e_flow := 0.0
-	if patch != null and stage >= 6:
-		var coarse := spacing > 6.0 or stage == 7
-		var s3 := patch.sample_habs_flow_mask(dir, radius, coarse)
-		if s3.z > 0.001:
-			h = lerpf(h, s3.x, s3.z)
-			e_flow = s3.y
+	if stage >= 6:
+		for p2 in patches:
+			var pt: ErosionPatch = p2
+			# Coarse mip when the mesh can't resolve the bake texels
+			# (threshold derived per patch: any --grid size stays clean).
+			var texel := pt.extent_m * 2.0 / float(pt.grid_n)
+			var coarse := spacing > texel * 1.02 or stage == 7
+			var s3 := pt.sample_habs_flow_mask(dir, radius, coarse)
+			if s3.z > 0.001:
+				h = lerpf(h, s3.x, s3.z)
+				e_flow = s3.y
+				break
 
 	if include_detail and stage >= 5:
 		var fdamp := 1.0 - e_flow * 0.85
@@ -292,8 +306,9 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 				var cr := _crag.get_noise_3dv(p) * 0.5 + 0.5
 				h += cr * 16.0 * zone * land * fdamp * w_cr
 
-	# Real incision along the strongest waterlines.
-	h -= e_flow * e_flow * 9.0
+	# Real incision along the strongest waterlines; trunk rivers get
+	# proportionally deeper, wider beds.
+	h -= e_flow * e_flow * 9.0 * (1.0 + e_flow)
 	# Last line of defence: a single non-finite or absurd height reaching a
 	# chunk mesh explodes it into a radial spike ball.
 	if not is_finite(h) or absf(h) > 1500.0:

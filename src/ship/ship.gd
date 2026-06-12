@@ -615,6 +615,23 @@ func set_cockpit_mode(on: bool) -> void:
 		camera.cockpit = on
 
 
+## VR: the flat-screen HUD is rendered to a SubViewport and shown on this
+## panel above the dash (CanvasLayers are invisible in XR).
+func attach_hud_panel(tex: Texture2D) -> void:
+	var quad := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.52, 0.26)
+	quad.mesh = qm
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_texture = tex
+	quad.material_override = m
+	quad.position = Vector3(0, 0.47, -1.18)
+	quad.rotation.x = -0.18
+	_cockpit.add_child(quad)
+
+
 func toggle_hologram() -> void:
 	hologram_on = not hologram_on
 	_holo.visible = hologram_on

@@ -12,9 +12,9 @@ extends Resource
 
 @export_group("LOD")
 @export var chunk_resolution: int = 32        # quads per chunk edge
-@export var max_lod_depth: int = 9            # quadtree depth below each cube face
-                                              # depth 9 -> ~0.6 m vertex spacing:
-                                              # resolves the rock/boulder octaves
+@export var max_lod_depth: int = 10           # quadtree depth below each cube face
+                                              # depth 10 -> ~0.29 m vertex spacing
+                                              # for on-foot ground quality
 @export var split_factor: float = 2.6         # split when camera < size * factor
 @export var max_parallel_builds: int = 6
 

@@ -26,6 +26,8 @@ var origin: FloatingOrigin
 var pilot: Pilot = null
 var hud_node: HUD = null
 var drones: Array = []
+var vr_active := false
+var env_ref: Environment
 
 var _spawn_dir := Vector3.UP
 var _sun_rotates := true
@@ -81,6 +83,8 @@ func _ready() -> void:
 	_spawn_beacon()
 	ship.beacon_ref = beacon
 
+	_try_init_vr()
+
 	origin = FloatingOrigin.new()
 	origin.name = "FloatingOrigin"
 	add_child(origin)
@@ -88,14 +92,25 @@ func _ready() -> void:
 	origin.origin_shifted.connect(pool.on_origin_shift)
 
 	if not DevProbe.is_disabled("hud"):
-		var layer := CanvasLayer.new()
-		add_child(layer)
 		hud_node = HUD.new()
 		hud_node.ship = ship
 		hud_node.planet = planet
 		hud_node.beacon = beacon
 		hud_node.drones_getter = func() -> Array: return drones
-		layer.add_child(hud_node)
+		if vr_active:
+			# In XR a CanvasLayer is invisible: render the same HUD into a
+			# SubViewport shown on a panel above the cockpit dash.
+			var sv := SubViewport.new()
+			sv.size = Vector2i(1024, 512)
+			sv.transparent_bg = true
+			sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+			add_child(sv)
+			sv.add_child(hud_node)
+			ship.attach_hud_panel(sv.get_texture())
+		else:
+			var layer := CanvasLayer.new()
+			add_child(layer)
+			layer.add_child(hud_node)
 
 	GameState.register_drones(drones.size())
 	print("[boot] world assembled: %d drones" % drones.size())
@@ -126,7 +141,7 @@ func _input(event: InputEvent) -> void:
 			ship.assist = not ship.assist
 		elif event.keycode == KEY_Y:
 			ship.invert_pitch = not ship.invert_pitch
-		elif event.keycode == KEY_V and pilot == null:
+		elif event.keycode == KEY_V and pilot == null and not vr_active:
 			ship.set_cockpit_mode(not ship.cockpit_mode)
 		elif event.keycode == KEY_M:
 			ship.toggle_hologram()
@@ -141,11 +156,45 @@ func _input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+# ------------------------------------------------------------------- VR
+
+## PCVR via OpenXR (Quest 3 over Link/Air Link/Steam Link). Head-look in
+## the cockpit; the ship is flown exactly as in flat mode. Fails soft: no
+## runtime/headset -> one log line, game runs flat. `--no-vr` forces flat.
+func _try_init_vr() -> void:
+	if DevProbe.active or "--no-vr" in OS.get_cmdline_user_args():
+		return
+	var xr := XRServer.find_interface("OpenXR")
+	if xr == null or not xr.is_initialized() and not xr.initialize():
+		print("[vr] OpenXR not available — running flat")
+		return
+	vr_active = true
+	get_viewport().use_xr = true
+	var rig := VRRig.new()
+	rig.name = "VRRig"
+	rig.ship = ship
+	universe.add_child(rig)
+	ship.set_cockpit_mode(true)
+	cam.current = false
+	planet.set_focus(rig.xr_camera)
+	# 72 Hz stereo preset: SSAO off, one cloud deck, LOD depth 8, no MSAA,
+	# slight render-scale headroom. Tune after the first headset session.
+	env_ref.ssao_enabled = false
+	planet.cfg.max_lod_depth = 8
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+	get_viewport().scaling_3d_scale = 0.9
+	if planet._cloud_layers.size() > 1:
+		(planet._cloud_layers[1].mi as MeshInstance3D).visible = false
+	print("[vr] OpenXR initialised — VR cockpit active")
+
+
 # ------------------------------------------------------------ pilot mode
 
 ## F: step out of the parked ship / board it again. The pilot becomes the
 ## floating-origin focus and the planet's LOD focus while on foot.
 func _toggle_pilot() -> void:
+	if vr_active:
+		return  # v1: VR is cockpit-only; walking stays a flat-screen mode
 	if pilot == null:
 		if ship.velocity.length() > 4.0 \
 				or planet.altitude_above_terrain(ship.global_position) > 6.0:
@@ -239,6 +288,7 @@ func _setup_environment() -> void:
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
+	env_ref = env
 
 
 func _spawn_drones() -> void:

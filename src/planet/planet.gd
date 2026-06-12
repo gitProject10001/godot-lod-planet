@@ -305,14 +305,39 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	dn.noise = dnn
 	terrain_material.set_shader_parameter("detail_normal", dn)
 
+	# Finer second layer: ~0.9 m features for landing/walking range.
+	var dn2 := NoiseTexture2D.new()
+	dn2.width = 512
+	dn2.height = 512
+	dn2.seamless = true
+	dn2.as_normal_map = true
+	dn2.bump_strength = 5.0
+	var dnn2 := FastNoiseLite.new()
+	dnn2.seed = cfg.terrain_seed + 809
+	dnn2.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	dnn2.fractal_type = FastNoiseLite.FRACTAL_FBM
+	dnn2.fractal_octaves = 4
+	dnn2.frequency = 0.045
+	dn2.noise = dnn2
+	terrain_material.set_shader_parameter("detail_normal2", dn2)
+
 	# Baked hydraulic-erosion layer -> shader maps (if the bake exists).
-	if gen.patch != null:
+	if gen.patches.size() > 0:
+		var p1: ErosionPatch = gen.patches[0]
 		terrain_material.set_shader_parameter("erosion_on", true)
-		terrain_material.set_shader_parameter("erosion_tex", gen.patch.make_shader_texture())
-		terrain_material.set_shader_parameter("e_center", gen.patch.center)
-		terrain_material.set_shader_parameter("e_t1", gen.patch.t1)
-		terrain_material.set_shader_parameter("e_t2", gen.patch.t2)
-		terrain_material.set_shader_parameter("e_extent", gen.patch.extent_m)
+		terrain_material.set_shader_parameter("erosion_tex", p1.make_shader_texture())
+		terrain_material.set_shader_parameter("e_center", p1.center)
+		terrain_material.set_shader_parameter("e_t1", p1.t1)
+		terrain_material.set_shader_parameter("e_t2", p1.t2)
+		terrain_material.set_shader_parameter("e_extent", p1.extent_m)
+	if gen.patches.size() > 1:
+		var p2: ErosionPatch = gen.patches[1]
+		terrain_material.set_shader_parameter("erosion_on2", true)
+		terrain_material.set_shader_parameter("erosion_tex2", p2.make_shader_texture())
+		terrain_material.set_shader_parameter("e_center2", p2.center)
+		terrain_material.set_shader_parameter("e_t1_2", p2.t1)
+		terrain_material.set_shader_parameter("e_t2_2", p2.t2)
+		terrain_material.set_shader_parameter("e_extent2", p2.extent_m)
 	return terrain_material
 
 
