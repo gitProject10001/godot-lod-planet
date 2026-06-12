@@ -14,6 +14,7 @@ var ship: Ship
 var planet: Planet
 var drones_getter: Callable
 var beacon: Node3D
+var pilot_node: Pilot = null      # set while on foot: minimal walk HUD
 
 var _font: Font
 var _msg := ""
@@ -70,6 +71,16 @@ func _draw() -> void:
 	var sz := size
 	var c := sz * 0.5
 	var cam := get_viewport().get_camera_3d()
+
+	if pilot_node != null:
+		# On foot: dot reticle + context hint, keep centre messages.
+		draw_circle(c, 2.0, COL_MAIN)
+		var near := pilot_node.global_position.distance_to(ship.global_position) < 7.0
+		_text_centered(Vector2(c.x, sz.y - 36),
+			"[F] BOARD SHIP" if near else "WASD move    SHIFT run    SPACE jump", 15,
+			COL_OK if near else COL_DIM)
+		_draw_messages(sz)
+		return
 
 	_draw_crosshair(c)
 	_draw_prograde(cam)
@@ -227,6 +238,8 @@ func _draw_help(sz: Vector2) -> void:
 		"SHIFT        boost                    SPACE  retro-brake",
 		"LMB          fire cannons",
 		"T            flight assist <-> drift (Newtonian)",
+		"SPACE (low)  VTOL vertical thruster — vertical take-off & landing",
+		"F            land + stop, then F to walk (first person); F at ship to board",
 		"R            respawn when destroyed",
 		"",
 		"Destroy all drones, then climb to the orbital beacon.",

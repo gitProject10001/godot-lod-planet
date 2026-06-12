@@ -40,6 +40,7 @@ var boosting := false
 var braking := false
 var assist := true
 var frozen := false               # dev-probe: hold perfectly still
+var controls_enabled := true      # false while the pilot is on foot
 var invulnerable := false
 var auto_fire := false            # dev-probe: hold the trigger down
 var autopilot := false            # dev-probe: scripted gravity-turn ascent
@@ -90,12 +91,18 @@ func _physics_process(dt: float) -> void:
 
 	if autopilot:
 		_run_autopilot(dt)
-	else:
+	elif controls_enabled:
 		_read_inputs(dt)
+	else:
+		throttle = 0.0
+		boosting = false
+		braking = false
+		_mouse_accum = Vector2.ZERO
 	_update_rotation(dt)
 	_integrate(dt)
 	_collide_ground(dt)
-	_update_weapons(dt)
+	if controls_enabled:
+		_update_weapons(dt)
 	_regen_shield(dt)
 	if _trail != null:
 		_trail.amount_ratio = clampf(throttle + (0.4 if boosting else 0.0), 0.05, 1.0)
@@ -160,9 +167,24 @@ func _integrate(dt: float) -> void:
 	accel += fwd * thrust
 
 	if braking:
-		var vlen := velocity.length()
-		if vlen > 0.5:
-			accel += -velocity / vlen * minf(MAX_THRUST * 0.9, vlen / dt)
+		var up := (global_position - planet.global_position).normalized()
+		var agl := planet.altitude_above_terrain(global_position)
+		if landed or (agl < 30.0 and velocity.length() < 30.0):
+			# VTOL: near the ground SPACE is a vertical thruster — rise off
+			# the pad while the hull auto-levels against local gravity.
+			accel += up * MAX_THRUST * 1.5
+			landed = false
+			var fwd2 := -global_transform.basis.z
+			var fwd_t := (fwd2 - up * fwd2.dot(up))
+			if fwd_t.length_squared() > 1e-4:
+				var target := Basis.looking_at(fwd_t.normalized(), up).orthonormalized()
+				var q := global_transform.basis.get_rotation_quaternion() \
+					.slerp(target.get_rotation_quaternion(), 1.0 - exp(-3.0 * dt))
+				global_transform.basis = Basis(q)
+		else:
+			var vlen := velocity.length()
+			if vlen > 0.5:
+				accel += -velocity / vlen * minf(MAX_THRUST * 0.9, vlen / dt)
 
 	# Quadratic drag, proportional to air density: vanishes in space.
 	accel += -velocity * velocity.length() * DRAG_K * air

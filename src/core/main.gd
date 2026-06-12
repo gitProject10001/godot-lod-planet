@@ -23,6 +23,8 @@ var pool: ProjectilePool
 var sun: DirectionalLight3D
 var beacon: Beacon
 var origin: FloatingOrigin
+var pilot: Pilot = null
+var hud_node: HUD = null
 var drones: Array = []
 
 var _spawn_dir := Vector3.UP
@@ -87,12 +89,12 @@ func _ready() -> void:
 	if not DevProbe.is_disabled("hud"):
 		var layer := CanvasLayer.new()
 		add_child(layer)
-		var hud := HUD.new()
-		hud.ship = ship
-		hud.planet = planet
-		hud.beacon = beacon
-		hud.drones_getter = func() -> Array: return drones
-		layer.add_child(hud)
+		hud_node = HUD.new()
+		hud_node.ship = ship
+		hud_node.planet = planet
+		hud_node.beacon = beacon
+		hud_node.drones_getter = func() -> Array: return drones
+		layer.add_child(hud_node)
 
 	GameState.register_drones(drones.size())
 	print("[boot] world assembled: %d drones" % drones.size())
@@ -125,9 +127,50 @@ func _input(event: InputEvent) -> void:
 			# Debug: tint the erosion patch magenta to correlate artifacts.
 			_tint_patch = not _tint_patch
 			planet.terrain_material.set_shader_parameter("patch_tint", _tint_patch)
+		elif event.keycode == KEY_F:
+			_toggle_pilot()
 	elif event is InputEventMouseButton and event.pressed \
 			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+# ------------------------------------------------------------ pilot mode
+
+## F: step out of the parked ship / board it again. The pilot becomes the
+## floating-origin focus and the planet's LOD focus while on foot.
+func _toggle_pilot() -> void:
+	if pilot == null:
+		if ship.velocity.length() > 4.0 \
+				or planet.altitude_above_terrain(ship.global_position) > 6.0:
+			return  # must be parked on the ground
+		ship.controls_enabled = false
+		ship.velocity = Vector3.ZERO
+		pilot = Pilot.new()
+		pilot.name = "Pilot"
+		pilot.planet = planet
+		universe.add_child(pilot)
+		var spot := ship.global_position + ship.global_transform.basis.x * 5.0
+		var sdir := (spot - planet.global_position).normalized()
+		var h := maxf(planet.gen.height_at(sdir), -1.2)
+		pilot.activate(
+			planet.global_position + sdir * (planet.cfg.radius + h + Pilot.EYE),
+			-ship.global_transform.basis.z)
+		origin.focus = pilot
+		planet.set_focus(pilot.camera)
+		if hud_node != null:
+			hud_node.pilot_node = pilot
+	else:
+		if pilot.global_position.distance_to(ship.global_position) > 7.0:
+			return  # walk back to the ship first
+		origin.focus = ship
+		planet.set_focus(cam)
+		if hud_node != null:
+			hud_node.pilot_node = null
+		ship.controls_enabled = true
+		cam.current = true
+		cam.snap()
+		pilot.queue_free()
+		pilot = null
 
 
 # ----------------------------------------------------------------- world
@@ -265,6 +308,16 @@ func _setup_probe(probe: String) -> void:
 		"ascent":
 			ship.autopilot = true
 			Engine.time_scale = 2.0
+		"walk":
+			# Park on the ground, step out, look back at the ship.
+			var hw := maxf(planet.gen.height_at(up), 0.0)
+			ship.global_transform = Transform3D(
+				Basis.looking_at(east, up).orthonormalized(),
+				planet.global_position + up * (r + hw + 2.5))
+			ship.velocity = Vector3.ZERO
+			ship.throttle = 0.0
+			call_deferred("_toggle_pilot")
+			call_deferred("_face_pilot_at_ship")
 		"scar":
 			# Hover over the single most-eroded cell of the bake — the
 			# hottest spot for any reconstruction artifact.
@@ -344,6 +397,13 @@ func _setup_probe(probe: String) -> void:
 		_:
 			pass
 	cam.snap()
+
+
+func _face_pilot_at_ship() -> void:
+	if pilot != null:
+		var to_ship := ship.global_position - pilot.global_position
+		var up := (pilot.global_position - planet.global_position).normalized()
+		pilot._heading = (to_ship - up * to_ship.dot(up)).normalized()
 
 
 func _freeze_at(pos: Vector3, fwd: Vector3, up_hint: Vector3) -> void:
