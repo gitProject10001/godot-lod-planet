@@ -18,7 +18,7 @@ func _ready() -> void:
 	# nothing" — a VR-only artifact, since the flat ShipCamera uses 90000.
 	# Match the flat camera's planes.
 	xr_camera.near = 0.05
-	xr_camera.far = 90000.0
+	xr_camera.far = 2000000.0
 	add_child(xr_camera)
 	xr_camera.current = true
 

@@ -18,7 +18,10 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	near = 0.12
-	far = 90000.0
+	# Far enough that other bodies (the moon ~50 km out, and beyond with the
+	# space drive) stay rendered. Reversed-Z float depth keeps near precision
+	# fine despite the huge range.
+	far = 2000000.0
 	current = true
 
 

@@ -427,6 +427,10 @@ func _setup_probe(probe: String) -> void:
 	match probe:
 		"overview":
 			_freeze_at(up * (r + 8800.0), -up, east)
+		"farview":
+			# 130 km out (well beyond the old 90 km far plane), looking back.
+			var fpos := (up + east * 0.3).normalized() * (r + 130000.0)
+			_freeze_at(fpos, (-fpos).normalized(), up)
 		"moon":
 			if moon != null:
 				var mrel := moon.global_position - planet.global_position
