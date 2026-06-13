@@ -10,6 +10,12 @@ extends Resource
 @export var ocean_floor_depth: float = 260.0  # max depth below sea level
 @export var terrain_seed: int = 1337
 
+@export_group("Terrain noise")
+## Editable noise stack (each layer is a FastNoiseLite with a live preview).
+## Leave null and the generator builds TerrainNoiseSet.make_default(seed).
+## ⚠ See terrain_noise_set.gd for the spike-bug danger knobs.
+@export var noise: TerrainNoiseSet
+
 @export_group("LOD")
 @export var chunk_resolution: int = 32        # quads per chunk edge
 @export var max_lod_depth: int = 10           # quadtree depth below each cube face
@@ -32,13 +38,10 @@ extends Resource
 @export var cloud_outer: float = 1080.0
 @export var cloud_coverage: float = 0.52
 
-## Cloud deck stack: each entry is a CloudPresets type name plus optional
-## per-layer overrides (any shader knob, "inner"/"outer"). Author new mixes
-## in scenes/cloud_lab.tscn first.
-var cloud_layers: Array = [
-	{"type": "overcast"},
-	{"type": "cirrus", "coverage": 0.42},
-]
+## Cloud deck stack as editable CloudLayer resources. Leave empty and the
+## planet uses the default overcast + cirrus sky (CloudPresets.default_layers).
+## Author decks in scenes/cloud_lab.tscn and save them as .tres.
+@export var cloud_layers: Array[CloudLayer] = []
 
 
 var gm: float:

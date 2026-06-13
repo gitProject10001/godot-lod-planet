@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="CloudLayer" format=3]
+
+[ext_resource type="Script" path="res://src/planet/cloud_layer.gd" id="1_748b7"]
+
+[resource]
+script = ExtResource("1_748b7")
+type_name = "overcast"
+coverage = 0.93
+density_scale = 0.06
+cell_strength = 0.1
+detail_strength = 2.0

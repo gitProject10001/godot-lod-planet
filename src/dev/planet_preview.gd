@@ -6,6 +6,11 @@ extends Node3D
 ## camera), a sun and an environment. At runtime it deletes itself — the
 ## game's main.gd builds its own world exactly as before.
 
+## Assign the same default_planet.tres the game uses so the editor preview is
+## WYSIWYG. Tweak it (or its noise / cloud sub-resources) and press Rebuild.
+@export var planet_config: PlanetConfig
+@export_tool_button("Rebuild preview") var _rebuild_action = _rebuild
+
 var _sun: DirectionalLight3D
 
 
@@ -15,8 +20,22 @@ func _ready() -> void:
 		return
 	if get_child_count() > 0:
 		return  # already built (script reload)
+	_build()
 
-	var planet := Planet.new()
+
+## Free and rebuild the preview from the current config (Inspector button).
+func _rebuild() -> void:
+	if not Engine.is_editor_hint():
+		return
+	for c in get_children():
+		c.queue_free()
+	_sun = null
+	await get_tree().process_frame
+	_build()
+
+
+func _build() -> void:
+	var planet := Planet.new(planet_config)
 	planet.name = "PreviewPlanet"
 	add_child(planet)
 

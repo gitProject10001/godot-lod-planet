@@ -1,10 +1,13 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://src/core/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://src/dev/planet_preview.gd" id="2_prev"]
+[ext_resource type="Resource" path="res://data/default_planet.tres" id="3_cfg"]
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1_main")
+planet_config = ExtResource("3_cfg")
 
 [node name="EditorPreview" type="Node3D" parent="."]
 script = ExtResource("2_prev")
+planet_config = ExtResource("3_cfg")

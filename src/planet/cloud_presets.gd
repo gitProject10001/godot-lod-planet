@@ -76,6 +76,34 @@ static func get_preset(type_name: String) -> Dictionary:
 	return PRESETS.get(type_name, PRESETS["cumulus"]).duplicate()
 
 
+## Build a CloudLayer resource from a named genus (optionally overriding some
+## fields). Used for the runtime fallback deck and by the cloud lab.
+static func to_resource(type_name: String, overrides: Dictionary = {}) -> CloudLayer:
+	var p := get_preset(type_name)
+	for k in overrides:
+		p[k] = overrides[k]
+	var cl := CloudLayer.new()
+	cl.type_name = type_name
+	cl.inner = p.inner
+	cl.outer = p.outer
+	cl.coverage = p.coverage
+	cl.density_scale = p.density_scale
+	cl.cell_freq = p.cell_freq
+	cl.weather_strength = p.weather_strength
+	cl.cell_strength = p.cell_strength
+	cl.detail_strength = p.detail_strength
+	cl.streak = p.streak
+	cl.profile = p.profile
+	cl.light_absorb = p.light_absorb
+	return cl
+
+
+## The default two-deck sky (overcast low + thin cirrus high) as resources —
+## the runtime fallback when PlanetConfig.cloud_layers is empty.
+static func default_layers() -> Array[CloudLayer]:
+	return [to_resource("overcast"), to_resource("cirrus", {"coverage": 0.42})]
+
+
 ## Apply a preset (plus optional per-layer overrides) to a cloud material.
 static func apply(mat: ShaderMaterial, type_name: String, planet_radius: float,
 		overrides: Dictionary = {}) -> void:

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="PlanetConfig" format=3]
+
+[ext_resource type="Script" path="res://src/planet/cloud_layer.gd" id="1_0bo4f"]
+[ext_resource type="Resource" path="res://data/clouds/overcast.tres" id="2_epu7t"]
+[ext_resource type="Resource" path="res://data/default_terrain_noise.tres" id="3_y32ej"]
+[ext_resource type="Script" path="res://src/planet/planet_config.gd" id="4_jh6ai"]
+
+[sub_resource type="Resource" id="Resource_vpq6u"]
+script = ExtResource("1_0bo4f")
+type_name = "cirrus"
+inner = 1260.0
+outer = 1430.0
+coverage = 0.42
+density_scale = 0.0042
+cell_freq = 0.0004
+weather_strength = 0.6
+cell_strength = 0.0
+detail_strength = 0.55
+streak = 7.0
+profile = Vector4(0, 0.35, 0.45, 1)
+light_absorb = 0.35
+
+[resource]
+script = ExtResource("4_jh6ai")
+noise = ExtResource("3_y32ej")
+cloud_layers = Array[ExtResource("1_0bo4f")]([ExtResource("2_epu7t"), SubResource("Resource_vpq6u")])

@@ -35,19 +35,21 @@ var patch: ErosionPatch:
 ## surface; at runtime the metre-scale octaves are added on top of the bake.
 var include_detail: bool = true
 
-var _continent := FastNoiseLite.new()
-var _mountain := FastNoiseLite.new()
-var _hills := FastNoiseLite.new()
-var _rivers := FastNoiseLite.new()
-var _lakes := FastNoiseLite.new()
-var _belts := FastNoiseLite.new()
-var _drain_major := FastNoiseLite.new()
-var _drain_minor := FastNoiseLite.new()
-var _micro := FastNoiseLite.new()
-var _rock := FastNoiseLite.new()
-var _boulder := FastNoiseLite.new()
-var _crag := FastNoiseLite.new()
-var _litho := FastNoiseLite.new()
+# Noise layers — assigned from cfg.noise (a TerrainNoiseSet resource) if set,
+# else from TerrainNoiseSet.make_default(seed). See terrain_noise_set.gd.
+var _continent: FastNoiseLite
+var _mountain: FastNoiseLite
+var _hills: FastNoiseLite
+var _rivers: FastNoiseLite
+var _lakes: FastNoiseLite
+var _belts: FastNoiseLite
+var _drain_major: FastNoiseLite
+var _drain_minor: FastNoiseLite
+var _micro: FastNoiseLite
+var _rock: FastNoiseLite
+var _boulder: FastNoiseLite
+var _crag: FastNoiseLite
+var _litho: FastNoiseLite
 
 
 func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
@@ -62,112 +64,23 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 			if ResourceLoader.exists(path):
 				patches.append(ResourceLoader.load(path))
 
-	# Domain warp MUST NOT fold: keep amplitude*frequency*2pi (times the
-	# fractal octave sum!) well under 1, or the warped field develops
-	# caustic creases at arbitrarily fine scales 窶・patchy bands of sharp
-	# teeth all over mountain flanks. The terrain lab pinned the long-lived
-	# "spikes" artifact to exactly this (stage 2). Single-octave warp only.
-	_continent.seed = s
-	_continent.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_continent.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_continent.fractal_octaves = 5
-	_continent.frequency = 1.0 / 5200.0
-	_continent.domain_warp_enabled = true
-	_continent.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
-	_continent.domain_warp_amplitude = 430.0   # product 0.77 窶・near the limit
-	_continent.domain_warp_frequency = 1.0 / 3600.0
-	_continent.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_NONE
-
-	# Post-fold-fix restoration: with the warp creases gone (the true spike
-	# source), the ridged field can carry real crag again 窶・more octaves
-	# and gain than the hunt-era "melt everything" settings.
-	_mountain.seed = s + 101
-	_mountain.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_mountain.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	_mountain.fractal_octaves = 4
-	_mountain.fractal_gain = 0.50
-	_mountain.fractal_weighted_strength = 0.35
-	_mountain.frequency = 1.0 / 1500.0
-
-	# Orogenic belts: ranges form along elongated warped arcs (collision
-	# zones), not as blobs scattered anywhere inland.
-	_belts.seed = s + 111
-	_belts.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_belts.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	_belts.fractal_octaves = 2
-	_belts.frequency = 1.0 / 4200.0
-	_belts.domain_warp_enabled = true
-	_belts.domain_warp_type = FastNoiseLite.DOMAIN_WARP_SIMPLEX
-	_belts.domain_warp_amplitude = 300.0   # see fold warning above
-	_belts.domain_warp_frequency = 1.0 / 5000.0
-	_belts.domain_warp_fractal_type = FastNoiseLite.DOMAIN_WARP_FRACTAL_NONE
-
-	_hills.seed = s + 202
-	_hills.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_hills.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_hills.fractal_octaves = 4
-	_hills.frequency = 1.0 / 290.0
-
-	_rivers.seed = s + 303
-	_rivers.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_rivers.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_rivers.fractal_octaves = 2
-	_rivers.frequency = 1.0 / 2600.0
-
-	_lakes.seed = s + 404
-	_lakes.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_lakes.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_lakes.fractal_octaves = 2
-	_lakes.frequency = 1.0 / 3300.0
-
-	_drain_major.seed = s + 505
-	_drain_major.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_drain_major.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_drain_major.fractal_octaves = 3
-	_drain_major.frequency = 1.0 / 760.0
-
-	_drain_minor.seed = s + 606
-	_drain_minor.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_drain_minor.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_drain_minor.fractal_octaves = 3
-	_drain_minor.frequency = 1.0 / 270.0
-
-	_micro.seed = s + 707
-	_micro.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_micro.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_micro.fractal_octaves = 3
-	_micro.frequency = 1.0 / 55.0
-
-	# Metre-scale octaves: only resolved by the deepest LOD levels (the
-	# quadtree meshes down to ~0.6 m spacing), giving rock- and house-sized
-	# relief analytically 窶・no storage, infinite extent.
-	_rock.seed = s + 808
-	_rock.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_rock.fractal_type = FastNoiseLite.FRACTAL_FBM   # ridged here makes
-	_rock.fractal_octaves = 3                        # V-crease spike teeth
-	_rock.frequency = 1.0 / 13.0
-
-	_boulder.seed = s + 909
-	_boulder.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_boulder.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_boulder.fractal_octaves = 2
-	_boulder.frequency = 1.0 / 4.2
-
-	# Localized crag: sharp ridged pinnacle relief, gated by the lithology
-	# mask below 窶・jagged bedrock ZONES (like a real arete or cliff band),
-	# not crag everywhere.
-	_crag.seed = s + 1010
-	_crag.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_crag.fractal_type = FastNoiseLite.FRACTAL_RIDGED
-	_crag.fractal_octaves = 3
-	_crag.fractal_gain = 0.45
-	_crag.frequency = 1.0 / 48.0
-
-	_litho.seed = s + 1111
-	_litho.noise_type = FastNoiseLite.TYPE_SIMPLEX
-	_litho.fractal_type = FastNoiseLite.FRACTAL_FBM
-	_litho.fractal_octaves = 2
-	_litho.frequency = 1.0 / 1100.0
+	# Noise comes from the assigned TerrainNoiseSet (editable .tres) or the
+	# proven defaults. All tuning + danger notes live in
+	# terrain_noise_set.gd::make_default.
+	var ns: TerrainNoiseSet = cfg.noise if cfg.noise != null else TerrainNoiseSet.make_default(s)
+	_continent = ns.continent
+	_mountain = ns.mountain
+	_belts = ns.belts
+	_hills = ns.hills
+	_rivers = ns.rivers
+	_lakes = ns.lakes
+	_drain_major = ns.drain_major
+	_drain_minor = ns.drain_minor
+	_micro = ns.micro
+	_rock = ns.rock
+	_boulder = ns.boulder
+	_crag = ns.crag
+	_litho = ns.litho
 
 
 ## Height in metres relative to sea level for a unit direction (planet-local).

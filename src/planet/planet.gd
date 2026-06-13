@@ -389,21 +389,23 @@ func _make_atmosphere() -> void:
 func _make_clouds() -> void:
 	var base := make_cloud_base_texture(cfg.terrain_seed)
 	var detail := make_cloud_detail_texture(cfg.terrain_seed)
-	for layer in cfg.cloud_layers:
-		var type_name: String = layer.get("type", "cumulus")
+	# Editable CloudLayer resources from the config, or the default two-deck
+	# sky (overcast + cirrus) when the config leaves it empty (.new() path).
+	var layers: Array = cfg.cloud_layers
+	if layers.is_empty():
+		layers = CloudPresets.default_layers()
+	for layer in layers:
+		var cl: CloudLayer = layer
 		var mat := ShaderMaterial.new()
 		mat.shader = CLOUDS_SHADER
 		mat.set_shader_parameter("noise_base", base)
 		mat.set_shader_parameter("noise_detail", detail)
 		mat.set_shader_parameter("planet_radius", cfg.radius)
-		CloudPresets.apply(mat, type_name, cfg.radius, layer)
-		var preset := CloudPresets.get_preset(type_name)
-		var inner: float = layer.get("inner", preset.inner)
-		var outer: float = layer.get("outer", preset.outer)
-		var mi := _make_shell("Clouds_" + type_name,
-			(cfg.radius + outer) * 1.05, mat, 1, 64, 32)
+		cl.apply_to(mat, cfg.radius)
+		var mi := _make_shell("Clouds_" + cl.type_name,
+			(cfg.radius + cl.outer) * 1.05, mat, 1, 64, 32)
 		_cloud_layers.append({
-			"mi": mi, "mat": mat, "mid": cfg.radius + (inner + outer) * 0.5,
+			"mi": mi, "mat": mat, "mid": cfg.radius + (cl.inner + cl.outer) * 0.5,
 		})
 		if cloud_material == null:
 			cloud_material = mat

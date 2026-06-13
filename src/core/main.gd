@@ -14,6 +14,11 @@ extends Node3D
 ##   └── CanvasLayer/HUD
 
 const STARFIELD := preload("res://shaders/starfield.gdshader")
+const DEFAULT_CONFIG := "res://data/default_planet.tres"
+
+## Edit this in the Inspector (or leave null to load default_planet.tres) to
+## drive the whole planet from a saved asset.
+@export var planet_config: PlanetConfig
 
 var universe: Node3D
 var planet: Planet
@@ -34,13 +39,22 @@ var _sun_rotates := true
 var _tint_patch := false
 
 
+## Assigned config, else the shipped default asset, else code defaults.
+func _resolve_config() -> PlanetConfig:
+	if planet_config != null:
+		return planet_config
+	if ResourceLoader.exists(DEFAULT_CONFIG):
+		return ResourceLoader.load(DEFAULT_CONFIG)
+	return null  # Planet._init falls back to PlanetConfig.new()
+
+
 func _ready() -> void:
 	print("[boot] main ready")
 	universe = Node3D.new()
 	universe.name = "Universe"
 	add_child(universe)
 
-	planet = Planet.new()
+	planet = Planet.new(_resolve_config())
 	planet.name = "Planet"
 	universe.add_child(planet)
 	print("[boot] planet added")

@@ -55,6 +55,30 @@ into pure Newtonian flight — to reach orbit, pitch over after launch and
 boost until your horizontal speed passes the orbital velocity readout
 (~230 m/s near the surface).
 
+## Editing the planet in the Inspector
+
+The planet is data-driven through saved resources, so you can tune it without
+touching code:
+
+- Open `scenes/main.tscn`. The editor shows a live planet preview (the
+  `EditorPreview` node builds the real `Planet`; it deletes itself at runtime).
+- Select **Main** (or **EditorPreview**) → the `planet_config` slot points at
+  `res://data/default_planet.tres`. Double-click it to edit in the Inspector:
+  radius, gravity, atmosphere, sun, LOD depth, seed, etc.
+- **Terrain noise**: `planet_config → noise` is a `TerrainNoiseSet`
+  (`res://data/default_terrain_noise.tres`) — 13 `FastNoiseLite` layers, each
+  with a live preview thumbnail. ⚠ See `src/planet/terrain_noise_set.gd` for the
+  two spike-bug danger knobs (domain-warp fold limit; rock layer must stay FBM);
+  verify edits in the terrain lab (`scenes/lab.tscn`) stage by stage.
+- **Clouds**: `planet_config → cloud_layers` is an array of `CloudLayer`
+  resources (`res://data/clouds/*.tres`). Add/remove decks, tune coverage,
+  altitude, density, streak, profile. Author live in `scenes/cloud_lab.tscn`
+  and press **C** to save the current dials as a `.tres`.
+- After changing any value, click the **Rebuild preview** button on the
+  `EditorPreview` node to see it. Leave `planet_config` empty to fall back to
+  code defaults. Regenerate the default assets from code with
+  `--script tools/export_default_resources.gd`.
+
 ## VR (Quest 3, PCVR)
 
 Connect the headset via Quest Link / Air Link (or Steam Link) with the

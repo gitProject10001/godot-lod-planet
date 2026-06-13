@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="CloudLayer" format=3]
+
+[ext_resource type="Script" path="res://src/planet/cloud_layer.gd" id="1_6cohd"]
+
+[resource]
+script = ExtResource("1_6cohd")
+type_name = "cirrus"
+inner = 1260.0
+outer = 1430.0
+coverage = 0.5
+density_scale = 0.0042
+cell_freq = 0.0004
+weather_strength = 0.6
+cell_strength = 0.0
+detail_strength = 0.55
+streak = 7.0
+profile = Vector4(0, 0.35, 0.45, 1)
+light_absorb = 0.35

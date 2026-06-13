@@ -110,11 +110,31 @@ func _update_label() -> void:
 		+ "coverage %.2f [Q/A]   density %.4f [W/S]   detail %.2f [E/D]   streak %.1f [R/F]   cells %.2f [T/G]\n" \
 		% [params.coverage, params.density_scale, params.detail_strength,
 		params.streak, params.cell_strength] \
-		+ "[1-5] type   [C] print preset   wheel = altitude   LMB-drag = look"
+		+ "[1-5] type   [C] save .tres   wheel = altitude   LMB-drag = look"
 
 
+## [C] print the dials AND save them as an editable CloudLayer .tres you can
+## drop into PlanetConfig.cloud_layers.
 func _print_preset() -> void:
-	print("\"%s\": %s" % [CloudPresets.ORDER[type_idx], JSON.stringify(params)])
+	var tname: String = CloudPresets.ORDER[type_idx]
+	print("\"%s\": %s" % [tname, JSON.stringify(params)])
+	var cl := CloudLayer.new()
+	cl.type_name = tname
+	cl.inner = params.inner
+	cl.outer = params.outer
+	cl.coverage = params.coverage
+	cl.density_scale = params.density_scale
+	cl.cell_freq = params.cell_freq
+	cl.weather_strength = params.weather_strength
+	cl.cell_strength = params.cell_strength
+	cl.detail_strength = params.detail_strength
+	cl.streak = params.streak
+	cl.profile = params.profile
+	cl.light_absorb = params.light_absorb
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://data/clouds"))
+	var path := "res://data/clouds/%s_custom.tres" % tname
+	ResourceSaver.save(cl, path)
+	print("[cloudlab] saved ", path)
 
 
 func _process(_dt: float) -> void:

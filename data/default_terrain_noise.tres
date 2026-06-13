@@ -1,0 +1,103 @@
+[gd_resource type="Resource" script_class="TerrainNoiseSet" format=3]
+
+[ext_resource type="Script" path="res://src/planet/terrain_noise_set.gd" id="1_c6o4f"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_eh4w7"]
+seed = 1448
+frequency = 0.00023809524
+fractal_type = 2
+fractal_octaves = 2
+domain_warp_enabled = true
+domain_warp_amplitude = 300.0
+domain_warp_frequency = 0.0002
+domain_warp_fractal_type = 0
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_o8khr"]
+noise_type = 0
+seed = 2246
+frequency = 0.23809524
+fractal_octaves = 2
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_wfa1d"]
+seed = 1337
+frequency = 0.00019230769
+domain_warp_enabled = true
+domain_warp_amplitude = 430.0
+domain_warp_frequency = 0.00027777778
+domain_warp_fractal_type = 0
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_5v00j"]
+noise_type = 0
+seed = 2347
+frequency = 0.020833334
+fractal_type = 2
+fractal_octaves = 3
+fractal_gain = 0.45
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_mkkwd"]
+seed = 1842
+frequency = 0.0013157895
+fractal_octaves = 3
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_37bq1"]
+seed = 1943
+frequency = 0.0037037036
+fractal_octaves = 3
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_gkan3"]
+noise_type = 0
+seed = 1539
+frequency = 0.0034482758
+fractal_octaves = 4
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_2285r"]
+noise_type = 0
+seed = 1741
+frequency = 0.0003030303
+fractal_octaves = 2
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_1f5ls"]
+noise_type = 0
+seed = 2448
+frequency = 0.0009090909
+fractal_octaves = 2
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_nannx"]
+noise_type = 0
+seed = 2044
+frequency = 0.018181818
+fractal_octaves = 3
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_jtqab"]
+seed = 1438
+frequency = 0.00066666666
+fractal_type = 2
+fractal_octaves = 4
+fractal_weighted_strength = 0.35
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_nvs40"]
+seed = 1640
+frequency = 0.00038461538
+fractal_octaves = 2
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_6670w"]
+noise_type = 0
+seed = 2145
+frequency = 0.07692308
+fractal_octaves = 3
+
+[resource]
+script = ExtResource("1_c6o4f")
+continent = SubResource("FastNoiseLite_wfa1d")
+mountain = SubResource("FastNoiseLite_jtqab")
+belts = SubResource("FastNoiseLite_eh4w7")
+hills = SubResource("FastNoiseLite_gkan3")
+rivers = SubResource("FastNoiseLite_nvs40")
+lakes = SubResource("FastNoiseLite_2285r")
+drain_major = SubResource("FastNoiseLite_mkkwd")
+drain_minor = SubResource("FastNoiseLite_37bq1")
+micro = SubResource("FastNoiseLite_nannx")
+rock = SubResource("FastNoiseLite_6670w")
+boulder = SubResource("FastNoiseLite_o8khr")
+crag = SubResource("FastNoiseLite_5v00j")
+litho = SubResource("FastNoiseLite_1f5ls")
