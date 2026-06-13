@@ -37,16 +37,35 @@ func _rebuild() -> void:
 func _build() -> void:
 	var planet := Planet.new(planet_config)
 	planet.name = "PreviewPlanet"
+
+	# Pick a scenic surface point and OFFSET the whole planet so that point
+	# sits at the world origin — the editor camera starts at the origin, and
+	# the planet is 6 km in radius, so without this the camera is buried at
+	# the planet's core (looking at back-face-culled terrain = nothing). This
+	# mirrors what the floating-origin system does at runtime.
+	var c := Vector3.UP
+	if planet.gen.patch != null:
+		c = planet.gen.patch.center
+	else:
+		c = planet.gen.find_spawn_site()
+	var surf_h := planet.gen.height_at(c)
+	planet.position = -c * (planet.cfg.radius + surf_h)
 	add_child(planet)
+
+	# Terrain chunks only turn visible once the planet has a LOD focus. Give
+	# it a fixed focus at the origin (the spawn surface) so the local patch
+	# builds in full detail immediately; planet.gd upgrades this to the live
+	# editor camera when it can read one, so LOD follows your navigation.
+	var focus := Marker3D.new()
+	focus.name = "PreviewFocus"
+	add_child(focus)
+	planet.set_focus(focus)
 
 	_sun = DirectionalLight3D.new()
 	_sun.light_energy = 1.35
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_max_distance = 2600.0
 	add_child(_sun)
-	var c := Vector3.UP
-	if planet.gen.patch != null:
-		c = planet.gen.patch.center
 	var east := c.cross(Vector3.UP)
 	if east.length_squared() < 0.01:
 		east = Vector3.RIGHT
