@@ -16,6 +16,8 @@ const OCEAN_SHADER := preload("res://shaders/ocean.gdshader")
 const ATMOSPHERE_SHADER := preload("res://shaders/atmosphere.gdshader")
 const ATMOSPHERE_EXT_SHADER := preload("res://shaders/atmosphere_extinction.gdshader")
 const CLOUDS_SHADER := preload("res://shaders/clouds.gdshader")
+const GRASS_SHADER := preload("res://shaders/grass.gdshader")
+const ROCK_SHADER := preload("res://shaders/rock.gdshader")
 
 var cfg: PlanetConfig
 var gen: TerrainGenerator
@@ -501,16 +503,8 @@ func _make_scatter_assets() -> void:
 	_scatter_meshes.resize(3)
 	_scatter_mats.resize(3)
 
-	var grass_mat := ShaderMaterial.new()
-	grass_mat.shader = preload("res://shaders/grass.gdshader")
+	# Meshes (override from the resource, else procedural).
 	_scatter_meshes[ScatterType.Kind.GRASS] = _make_grass_mesh()
-	_scatter_mats[ScatterType.Kind.GRASS] = grass_mat
-
-	# Rock/boulder share a lit material that tints by MultiMesh instance colour.
-	var rock_mat := StandardMaterial3D.new()
-	rock_mat.vertex_color_use_as_albedo = true
-	rock_mat.roughness = 0.92
-	rock_mat.albedo_color = Color.WHITE
 	for st in _scatter_settings.types:
 		if st.mesh != null:
 			_scatter_meshes[st.kind] = st.mesh
@@ -518,8 +512,17 @@ func _make_scatter_assets() -> void:
 		_scatter_meshes[ScatterType.Kind.ROCK] = _make_rock_mesh(11, 0.30)
 	if _scatter_meshes[ScatterType.Kind.BOULDER] == null:
 		_scatter_meshes[ScatterType.Kind.BOULDER] = _make_rock_mesh(27, 0.42)
-	_scatter_mats[ScatterType.Kind.ROCK] = rock_mat
-	_scatter_mats[ScatterType.Kind.BOULDER] = rock_mat
+
+	# One material per type with a distance-fade band derived from its
+	# min_depth chunk size, so instances swell in (never blink) and the band
+	# scales with the body (a smaller moon fades scatter in closer).
+	for st in _scatter_settings.types:
+		var size_m: float = (1.0 / pow(2.0, float(st.min_depth))) * cfg.radius * 1.57
+		var mat := ShaderMaterial.new()
+		mat.shader = GRASS_SHADER if st.kind == ScatterType.Kind.GRASS else ROCK_SHADER
+		mat.set_shader_parameter("fade_near", size_m * 2.5)
+		mat.set_shader_parameter("fade_far", size_m * 4.0)
+		_scatter_mats[st.kind] = mat
 
 
 ## A small tuft: several tapered blades (one triangle each, opaque) fanned out

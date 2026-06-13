@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="Resource_ws3mu"]
 script = ExtResource("2_dn1uo")
-density = 150.0
+spacing = 1.4
 size = Vector2(0.55, 1.25)
 color = Color(0.27, 0.43, 0.16, 1)
 color_jitter = 0.16
@@ -13,7 +13,7 @@ color_jitter = 0.16
 [sub_resource type="Resource" id="Resource_jwqhg"]
 script = ExtResource("2_dn1uo")
 kind = 1
-density = 34.0
+spacing = 3.0
 size = Vector2(0.14, 0.72)
 color = Color(0.4, 0.36, 0.31, 1)
 color_jitter = 0.14
@@ -21,8 +21,8 @@ color_jitter = 0.14
 [sub_resource type="Resource" id="Resource_yb6c7"]
 script = ExtResource("2_dn1uo")
 kind = 2
-density = 6.0
-min_depth = 8
+spacing = 11.0
+min_depth = 7
 size = Vector2(1.3, 3.4)
 color = Color(0.38, 0.34, 0.3, 1)
 

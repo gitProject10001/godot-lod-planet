@@ -10,12 +10,13 @@ enum Kind { GRASS, ROCK, BOULDER }
 
 @export var kind: Kind = Kind.GRASS
 @export var enabled: bool = true
-## Instances on a chunk AT min_depth; deeper chunks get fewer each (area-scaled)
-## so total ground density stays constant and nothing pops when a chunk splits.
-@export var density: float = 110.0
+## Metres between instances. Placement is a world-stable jittered grid of this
+## spacing, so the SAME instances appear in the same spots regardless of which
+## LOD chunk owns them — subdividing a chunk never reshuffles the scatter.
+@export var spacing: float = 1.5
 ## Only scatter on chunks at this LOD depth or deeper (so scatter exists only
-## near the camera). Grass deepest/closest, boulders a level shallower/further.
-@export var min_depth: int = 9
+## near the camera). Lower = drawn from further out (more lead time, more cost).
+@export var min_depth: int = 8
 @export var size: Vector2 = Vector2(0.7, 1.3)   # min/max uniform scale
 @export var color: Color = Color(0.30, 0.46, 0.18)
 @export var color_jitter: float = 0.12          # per-instance hue/brightness spread

@@ -16,6 +16,12 @@ const UP := Vector3(0, 1, 0)
 
 ## params from Planet: face, ou, ov, size, depth, gen, settings, scale.
 ## Returns {"layers": [ {kind, xforms:Array[Transform3D], colors:PackedColorArray} ]}.
+##
+## World-stable placement: a global jittered grid of cell size `spacing`,
+## seeded by (face, cell-i, cell-j, kind). Each cell's jittered point belongs
+## to whichever chunk's (u,v) bounds contain it — so a chunk and its LOD
+## children produce the SAME instances (no reshuffle when a chunk splits), and
+## density is automatically constant across LOD levels.
 static func build(face: int, ou: float, ov: float, size: float, depth: int,
 		gen: TerrainGenerator, settings: ScatterSettings, scale: float) -> Dictionary:
 	var f: Array = ChunkMesher.FACES[face]
@@ -23,48 +29,57 @@ static func build(face: int, ou: float, ov: float, size: float, depth: int,
 	var ft: Vector3 = f[1]
 	var fb: Vector3 = f[2]
 	var radius := gen.radius
+	var arc := radius * 1.57            # metres across one full face edge (u: 0→1)
 	var layers: Array = []
+	var rng := RandomNumberGenerator.new()
 
 	for st in settings.types:
 		var t: ScatterType = st
 		if not t.enabled or depth < t.min_depth:
 			continue
-		# Area-scaled count: constant ground density across LOD levels, so a
-		# chunk splitting into 4 keeps the same total (no density popping).
-		var area_ratio := pow(0.25, float(depth - t.min_depth))
-		var count := int(round(t.density * settings.density_scale * scale * area_ratio))
-		if count <= 0:
+		# Larger spacing in VR (density_scale<1) → fewer instances.
+		var sp := t.spacing / sqrt(maxf(scale, 0.05))
+		var cell := sp / arc            # cell size in (u,v) space
+		if cell <= 0.0:
 			continue
+		var ci0 := floori(ou / cell)
+		var ci1 := floori((ou + size) / cell)
+		var cj0 := floori(ov / cell)
+		var cj1 := floori((ov + size) / cell)
+		if (ci1 - ci0 + 1) * (cj1 - cj0 + 1) > 9000:
+			continue                    # guard against pathological cell counts
 
-		var rng := RandomNumberGenerator.new()
-		rng.seed = hash([face, int(ou * 100000.0), int(ov * 100000.0), t.kind])
 		var xforms: Array = []
 		var colors := PackedColorArray()
+		for ci in range(ci0, ci1 + 1):
+			for cj in range(cj0, cj1 + 1):
+				rng.seed = hash([face, ci, cj, t.kind])
+				var u := (float(ci) + rng.randf()) * cell
+				var v := (float(cj) + rng.randf()) * cell
+				# Exactly one chunk owns each cell: the one containing its point.
+				if u < ou or u >= ou + size or v < ov or v >= ov + size:
+					continue
+				var dir := (fn + ft * (u * 2.0 - 1.0) + fb * (v * 2.0 - 1.0)).normalized()
+				var h := gen.height_at(dir)
+				if h < 0.6:
+					continue                # water / waterline
+				var slope := _slope(gen, dir, h, radius)
+				var litho := gen.litho_zone(dir)
+				if not _accepts(t.kind, h, slope, litho, rng):
+					continue
 
-		for i in range(count):
-			var u := ou + rng.randf() * size
-			var v := ov + rng.randf() * size
-			var dir := (fn + ft * (u * 2.0 - 1.0) + fb * (v * 2.0 - 1.0)).normalized()
-			var h := gen.height_at(dir)
-			if h < 0.6:
-				continue                       # water / waterline
-			var slope := _slope(gen, dir, h, radius)
-			var litho := gen.litho_zone(dir)
-			if not _accepts(t.kind, h, slope, litho, rng):
-				continue
-
-			var sc := lerpf(t.size.x, t.size.y, rng.randf())
-			var pos := dir * (radius + h)
-			var basis: Basis
-			if t.kind == ScatterType.Kind.GRASS:
-				basis = _upright_basis(dir, rng.randf() * TAU) * sc
-			else:
-				# Rocks/boulders tumble and sink slightly into the ground.
-				basis = Basis.from_euler(Vector3(
-					rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)) * sc
-				pos -= dir * sc * 0.25
-			xforms.append(Transform3D(basis, pos))
-			colors.append(_jitter(t.color, t.color_jitter, rng))
+				var sc := lerpf(t.size.x, t.size.y, rng.randf())
+				var pos := dir * (radius + h)
+				var basis: Basis
+				if t.kind == ScatterType.Kind.GRASS:
+					basis = _upright_basis(dir, rng.randf() * TAU) * sc
+				else:
+					# Rocks/boulders tumble and sink slightly into the ground.
+					basis = Basis.from_euler(Vector3(
+						rng.randf() * TAU, rng.randf() * TAU, rng.randf() * TAU)) * sc
+					pos -= dir * sc * 0.25
+				xforms.append(Transform3D(basis, pos))
+				colors.append(_jitter(t.color, t.color_jitter, rng))
 
 		if not xforms.is_empty():
 			layers.append({"kind": t.kind, "xforms": xforms, "colors": colors})
