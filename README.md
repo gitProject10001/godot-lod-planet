@@ -44,6 +44,7 @@ Or open the folder in the Godot 4.6 editor and press F5.
 | X | Cut throttle |
 | SHIFT | Boost |
 | SPACE | Retro-brake (kills velocity — also your deorbit burn) |
+| G | Space drive — high-velocity cruise (only in vacuum); auto-slows near a body. Fly to the moon (~50 km out). |
 | LMB | Fire cannons |
 | T | Flight assist ↔ drift (Newtonian rotation) |
 | R | Respawn when destroyed |
