@@ -364,44 +364,26 @@ func _make_ocean() -> void:
 
 func _make_atmosphere() -> void:
 	# Two shells: multiplicative extinction first (priority 2), additive
-	# in-scatter on top (priority 3). See the shader headers. Both use the
-	# VISUAL atmosphere profile (taller than the flight one), with beta
-	# scaled by the scale-height ratio so the zenith column stays the same
-	# brightness while the sky now extends high enough to never show a black
-	# starfield cone at the altitudes you fly through.
-	var av_radius := cfg.atmo_visual_radius
-	var hr := cfg.rayleigh_scale_height_visual
-	var hm := cfg.mie_scale_height_visual
-	var k := 320.0 / hr                            # keep beta*H ~ constant
-	var beta_ray := Vector3(0.000023, 0.000054, 0.000132) * k
-	var beta_mie := 0.00005 * k
-	var beta_ozone := Vector3(0.000030, 0.000085, 0.000004) * k
-
+	# in-scatter on top (priority 3). See the shader headers.
 	var ext := ShaderMaterial.new()
 	ext.shader = ATMOSPHERE_EXT_SHADER
 	ext.set_shader_parameter("planet_radius", cfg.radius)
-	ext.set_shader_parameter("atmo_radius", av_radius)
-	ext.set_shader_parameter("h_rayleigh", hr)
-	ext.set_shader_parameter("h_mie", hm)
-	ext.set_shader_parameter("beta_ray", beta_ray)
-	ext.set_shader_parameter("beta_mie", beta_mie)
-	ext.set_shader_parameter("beta_ozone", beta_ozone)
+	ext.set_shader_parameter("atmo_radius", cfg.atmo_radius)
+	ext.set_shader_parameter("h_rayleigh", cfg.rayleigh_scale_height)
+	ext.set_shader_parameter("h_mie", cfg.mie_scale_height)
 	# Shell MESHES are 5% larger than the analytic radii the shaders march
 	# against: rays missing the analytic sphere discard, so the low-poly
 	# mesh silhouette (straight triangle edges!) can never clip the volume.
-	_make_shell("AtmosphereExtinction", av_radius * 1.05, ext, 2, 96, 48)
+	_make_shell("AtmosphereExtinction", cfg.atmo_radius * 1.05, ext, 2, 96, 48)
 
 	atmo_material = ShaderMaterial.new()
 	atmo_material.shader = ATMOSPHERE_SHADER
 	atmo_material.set_shader_parameter("planet_radius", cfg.radius)
-	atmo_material.set_shader_parameter("atmo_radius", av_radius)
-	atmo_material.set_shader_parameter("h_rayleigh", hr)
-	atmo_material.set_shader_parameter("h_mie", hm)
-	atmo_material.set_shader_parameter("beta_ray", beta_ray)
-	atmo_material.set_shader_parameter("beta_mie", beta_mie)
-	atmo_material.set_shader_parameter("beta_ozone", beta_ozone)
+	atmo_material.set_shader_parameter("atmo_radius", cfg.atmo_radius)
+	atmo_material.set_shader_parameter("h_rayleigh", cfg.rayleigh_scale_height)
+	atmo_material.set_shader_parameter("h_mie", cfg.mie_scale_height)
 	atmo_material.set_shader_parameter("sun_intensity", cfg.sun_intensity)
-	_make_shell("Atmosphere", av_radius * 1.05, atmo_material, 3, 96, 48)
+	_make_shell("Atmosphere", cfg.atmo_radius * 1.05, atmo_material, 3, 96, 48)
 
 
 func _make_clouds() -> void:

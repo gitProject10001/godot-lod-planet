@@ -22,20 +22,10 @@ extends Resource
 @export var surface_gravity: float = 12.0     # m/s^2 at sea level
 
 @export_group("Atmosphere")
-# Flight/density profile (drives drag, lift, control authority via
-# air_density_at). Kept tight so the handover to space-flight happens low
-# and orbit stays reachable.
-@export var atmo_height: float = 1600.0       # top of breathable air, flight
+@export var atmo_height: float = 1600.0       # top of atmosphere above sea level
 @export var rayleigh_scale_height: float = 320.0
 @export var mie_scale_height: float = 160.0
 @export var sun_intensity: float = 50.0
-# VISUAL profile (drives the rendered sky shells only). Much taller so the
-# blue sky envelops the whole altitude range you fly through — otherwise
-# you climb above the thin shell and rays miss it, showing the starfield as
-# a hard black cone. Decoupled from flight so orbit is unaffected.
-@export var atmo_visual_height: float = 4500.0
-@export var rayleigh_scale_height_visual: float = 1100.0
-@export var mie_scale_height_visual: float = 450.0
 
 @export_group("Clouds")
 @export var cloud_inner: float = 650.0        # shell above sea level
@@ -58,8 +48,3 @@ var gm: float:
 var atmo_radius: float:
 	get:
 		return radius + atmo_height
-
-## Top of the rendered sky shells (separate from the flight atmo_radius).
-var atmo_visual_radius: float:
-	get:
-		return radius + atmo_visual_height

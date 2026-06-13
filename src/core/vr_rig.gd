@@ -12,6 +12,13 @@ var xr_camera: XRCamera3D
 
 func _ready() -> void:
 	xr_camera = XRCamera3D.new()
+	# CRITICAL: XRCamera3D defaults to a 4000 m far plane. The cloud and
+	# atmosphere shells (and distant terrain) sit well beyond that, so the
+	# default clips them away and the starfield shows through as a "cone of
+	# nothing" — a VR-only artifact, since the flat ShipCamera uses 90000.
+	# Match the flat camera's planes.
+	xr_camera.near = 0.05
+	xr_camera.far = 90000.0
 	add_child(xr_camera)
 	xr_camera.current = true
 
