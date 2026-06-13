@@ -92,7 +92,21 @@ func _build() -> void:
 
 
 func _process(_dt: float) -> void:
-	if Engine.is_editor_hint() and _sun != null:
+	if not Engine.is_editor_hint():
+		return
+	# The editor 3D camera defaults to a 4 km far plane; the planet is 6 km
+	# in radius with sky shells beyond, so distant terrain/atmosphere get
+	# clipped and the starfield shows through as a black band (same class as
+	# the VR far-plane bug). Push every editor viewport camera's far out.
+	if Engine.has_singleton("EditorInterface"):
+		var ei = Engine.get_singleton("EditorInterface")
+		for i in range(4):
+			var vp = ei.get_editor_viewport_3d(i)
+			var ec: Camera3D = vp.get_camera_3d() if vp != null else null
+			if ec != null and ec.far < 80000.0:
+				ec.far = 90000.0
+				ec.near = 0.1
+	if _sun != null:
 		RenderingServer.global_shader_parameter_set(
 			"sun_dir", _sun.global_transform.basis.z)
 		RenderingServer.global_shader_parameter_set("sun_energy", 1.0)
