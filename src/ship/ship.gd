@@ -153,6 +153,19 @@ func _update_rotation(dt: float) -> void:
 			target.z += ROLL_RATE
 		if Input.is_key_pressed(KEY_E):
 			target.z -= ROLL_RATE
+		# Aerodynamic weathervane: at airspeed in atmosphere the airflow
+		# torques the nose toward the velocity vector — you cannot pirouette
+		# 180 deg and keep flying backwards; turn by flying the turn. Fades
+		# with air density: in vacuum free rotation (and retro thrust) is
+		# correct and required for orbital flight.
+		var air_w := planet.air_density_at(global_position) if planet != null else 0.0
+		var vlen_w := velocity.length()
+		if air_w > 0.002 and vlen_w > 12.0 and not landed:
+			var fwd_w := -global_transform.basis.z
+			var axis := fwd_w.cross(velocity / vlen_w)  # |axis| = sin(AoA)
+			var kw := 1.9 * air_w * clampf(vlen_w / 50.0, 0.0, 1.5)
+			target.x = clampf(target.x + axis.dot(global_transform.basis.x) * kw, -3.5, 3.5)
+			target.y = clampf(target.y + axis.dot(global_transform.basis.y) * kw, -3.5, 3.5)
 
 	if assist:
 		_ang_vel = _ang_vel.lerp(target, 1.0 - exp(-14.0 * dt))
@@ -201,7 +214,13 @@ func _integrate(dt: float) -> void:
 				accel += -velocity / vlen * minf(MAX_THRUST * 0.9, vlen / dt)
 
 	# Quadratic drag, proportional to air density: vanishes in space.
-	accel += -velocity * velocity.length() * DRAG_K * air
+	# Heavily amplified off-axis — sideslip or backwards flight presents
+	# the airframe broadside to the airstream (up to ~4.6x drag reversed).
+	var vlen0 := velocity.length()
+	var aoa_mult := 1.0
+	if vlen0 > 1.0:
+		aoa_mult = 1.0 + 1.8 * (1.0 - clampf((velocity / vlen0).dot(fwd), -1.0, 1.0))
+	accel += -velocity * vlen0 * DRAG_K * air * aoa_mult
 
 	# Flight assist in vacuum: thrusters trim lateral velocity so the ship
 	# goes where the nose points (T = drift mode for pure Newtonian flight).
