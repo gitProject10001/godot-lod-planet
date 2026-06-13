@@ -74,6 +74,11 @@ touching code:
   resources (`res://data/clouds/*.tres`). Add/remove decks, tune coverage,
   altitude, density, streak, profile. Author live in `scenes/cloud_lab.tscn`
   and press **C** to save the current dials as a `.tres`.
+- **Surface scatter**: `planet_config → scatter` is a `ScatterSettings`
+  (`res://data/default_scatter.tres`) — grass / rock / boulder ground cover.
+  Per type: density, min LOD depth, size range, colour, optional mesh override.
+  Scatter is generated per terrain chunk near the camera (visual only, no
+  collision) and auto-thins in VR.
 - After changing any value, click the **Rebuild preview** button on the
   `EditorPreview` node to see it. Leave `planet_config` empty to fall back to
   code defaults. Regenerate the default assets from code with
