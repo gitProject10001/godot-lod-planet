@@ -33,6 +33,7 @@ var hud_node: HUD = null
 var drones: Array = []
 var vr_active := false
 var env_ref: Environment
+var capital_ship: Node3D = null
 
 var _spawn_dir := Vector3.UP
 var _sun_rotates := true
@@ -96,6 +97,7 @@ func _ready() -> void:
 	_spawn_drones()
 	_spawn_beacon()
 	ship.beacon_ref = beacon
+	_spawn_capital_ship()
 
 	_try_init_vr()
 
@@ -337,6 +339,57 @@ func _add_drone(anchor: Vector3, alt: float, seed_v: int) -> void:
 	drones.append(d)
 
 
+## Capital ship (Blender blockout, res://assets/capital_ship.glb): a huge
+## structure parked in orbit above the spawn area, oriented along its orbital
+## tangent. Under Universe so the floating origin moves it with everything.
+func _spawn_capital_ship() -> void:
+	var path := "res://assets/capital_ship.glb"
+	if not ResourceLoader.exists(path):
+		return
+	capital_ship = (load(path) as PackedScene).instantiate()
+	capital_ship.name = "CapitalShip"
+	universe.add_child(capital_ship)
+
+	# Scale the imported blockout to a capital-ship size by its longest axis.
+	var aabb := _visual_aabb(capital_ship)
+	var longest := maxf(aabb.size.x, maxf(aabb.size.y, aabb.size.z))
+	var sc := 1700.0 / maxf(longest, 0.01)        # ~1.7 km long
+
+	# Orbit pose: up and off to one side of the spawn, bow along the tangent.
+	var east := _spawn_dir.cross(Vector3.UP).normalized()
+	var dir := (_spawn_dir * 0.82 + east * 0.55).normalized()
+	var pos := planet.global_position + dir * (planet.cfg.radius + 9000.0)
+	var radial := (pos - planet.global_position).normalized()
+	var tang := radial.cross(Vector3.UP).normalized()
+	if tang.length_squared() < 0.1:
+		tang = radial.cross(Vector3.RIGHT).normalized()
+	var basis := Basis(tang, radial, tang.cross(radial)).orthonormalized()
+	capital_ship.global_transform = Transform3D(basis.scaled(Vector3.ONE * sc), pos)
+
+
+func _visual_aabb(root: Node) -> AABB:
+	var out := AABB()
+	var first := true
+	for n in _all_mesh_instances(root):
+		var a: AABB = n.mesh.get_aabb()
+		a = (root.global_transform.affine_inverse() * n.global_transform) * a
+		if first:
+			out = a
+			first = false
+		else:
+			out = out.merge(a)
+	return out
+
+
+func _all_mesh_instances(n: Node) -> Array:
+	var r: Array = []
+	if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+		r.append(n)
+	for c in n.get_children():
+		r.append_array(_all_mesh_instances(c))
+	return r
+
+
 func _spawn_beacon() -> void:
 	beacon = Beacon.new()
 	beacon.name = "Beacon"
@@ -356,6 +409,14 @@ func _setup_probe(probe: String) -> void:
 	match probe:
 		"overview":
 			_freeze_at(up * (r + 8800.0), -up, east)
+		"capitalship":
+			if capital_ship != null:
+				var cpos := capital_ship.global_position - planet.global_position
+				var radial := cpos.normalized()
+				var side := radial.cross(Vector3.UP).normalized()
+				var campos := cpos + side * 1300.0 + radial * 350.0 - radial.cross(side) * 600.0
+				_freeze_at(campos, (cpos - campos).normalized(), radial)
+				ship.set_cockpit_mode(true)
 		"surface":
 			var h := planet.gen.height_at(up)
 			var north := up.cross(east).normalized()
