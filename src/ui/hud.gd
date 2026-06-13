@@ -137,6 +137,8 @@ func _draw_flight_data(sz: Vector2) -> void:
 	_text(Vector2(x, y + 44), "ASL  %6.0f m" % asl, 16, COL_DIM)
 	var mode := "SPACE" if air < 0.01 else "ATMO %3.0f%%" % (air * 100.0)
 	_text(Vector2(x, y + 66), mode, 16, COL_OK if air < 0.01 else COL_MAIN)
+	if ship.drive_active:
+		_text(Vector2(x + 92, y + 66), "◆ DRIVE", 16, COL_WARN)
 
 	# Throttle bar
 	var bar := Rect2(x, y + 80, 150, 10)
@@ -246,6 +248,7 @@ func _draw_help(sz: Vector2) -> void:
 		"A / D        hard yaw",
 		"W / S        throttle up / down       X  cut throttle",
 		"SHIFT        boost                    SPACE  retro-brake",
+		"G (in space) SPACE DRIVE — high-velocity cruise to the moon",
 		"LMB          fire cannons",
 		"T            flight assist <-> drift (Newtonian)",
 		"Y            invert mouse pitch",

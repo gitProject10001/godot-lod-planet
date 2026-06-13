@@ -31,10 +31,12 @@ const ROLL_RATE := 2.4
 
 var invert_pitch := false         # default: mouse up = nose up ([Y] toggles)
 
-var planet: Planet
+var planet: Planet                # the body you are currently nearest
+var bodies: Array = []            # all gravitating bodies (planet, moon, ...)
 var pool: ProjectilePool
 var camera: ShipCamera = null
 var spawn_transform := Transform3D()
+var drive_active := false         # space-drive cruise engaged this frame
 
 var velocity := Vector3.ZERO
 var throttle := 0.35
@@ -100,6 +102,11 @@ func _physics_process(dt: float) -> void:
 		if _respawn_timer <= 0.0 or Input.is_key_pressed(KEY_R):
 			_respawn()
 		return
+
+	# Whichever body you are nearest is "the planet" for atmosphere,
+	# collision and altitude; gravity sums over all of them in _integrate.
+	if bodies.size() > 1:
+		planet = _nearest_body()
 
 	if autopilot:
 		_run_autopilot(dt)
@@ -184,14 +191,53 @@ func _update_rotation(dt: float) -> void:
 
 # ----------------------------------------------------------------- physics
 
+## The body whose surface is closest (used for atmosphere/collision/altitude).
+func _nearest_body() -> Planet:
+	var best: Planet = bodies[0]
+	var best_d := INF
+	for b in bodies:
+		var p := b as Planet
+		var d := (global_position - p.global_position).length() - p.cfg.radius
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
 func _integrate(dt: float) -> void:
 	var fwd := -global_transform.basis.z
-	var g := planet.gravity_at(global_position)
+	# Gravity is the sum of every body's pull (you feel the moon near it).
+	var g := Vector3.ZERO
+	if bodies.is_empty():
+		g = planet.gravity_at(global_position)
+	else:
+		for b in bodies:
+			g += (b as Planet).gravity_at(global_position)
 	var air := planet.air_density_at(global_position)
 
 	var accel := g
 	var thrust := MAX_THRUST * throttle * (BOOST_MULT if boosting else 1.0)
 	accel += fwd * thrust
+
+	# Space drive (hold G in vacuum): rapid interplanetary cruise along the
+	# nose. Target speed scales with altitude over the nearest body, so you
+	# auto-decelerate on approach and never tunnel through terrain.
+	drive_active = false
+	if controls_enabled and not autopilot and Input.is_key_pressed(KEY_G) \
+			and air < 0.02 and not landed:
+		var alt := planet.altitude_above_terrain(global_position)
+		var cruise := clampf(alt * 0.9, 140.0, 3500.0)
+		var along := velocity.dot(fwd)
+		if along < cruise:
+			accel += fwd * MAX_THRUST * 26.0
+		else:
+			accel += -fwd * MAX_THRUST * 18.0   # bleed back to the cap
+		# Hard-trim lateral drift so the drive flies dead straight.
+		var lat0 := velocity - fwd * along
+		var ll0 := lat0.length()
+		if ll0 > 0.5:
+			accel += -lat0 / ll0 * minf(MAX_THRUST * 4.0, ll0 / dt)
+		drive_active = true
 
 	if braking:
 		var up := (global_position - planet.global_position).normalized()

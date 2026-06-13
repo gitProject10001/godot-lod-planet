@@ -34,6 +34,7 @@ var drones: Array = []
 var vr_active := false
 var env_ref: Environment
 var capital_ship: Node3D = null
+var moon: Planet = null
 
 var _spawn_dir := Vector3.UP
 var _sun_rotates := true
@@ -98,6 +99,8 @@ func _ready() -> void:
 	_spawn_beacon()
 	ship.beacon_ref = beacon
 	_spawn_capital_ship()
+	_spawn_moon()
+	ship.bodies = [planet, moon] if moon != null else [planet]
 
 	_try_init_vr()
 
@@ -339,6 +342,21 @@ func _add_drone(anchor: Vector3, alt: float, seed_v: int) -> void:
 	drones.append(d)
 
 
+## A cratered rocky moon parked in orbit ~50 km out — the same Planet class,
+## a different PlanetConfig (no ocean/air/clouds, craters, low gravity).
+## Reachable with the space drive; the ship feels its gravity near it.
+func _spawn_moon() -> void:
+	if DevProbe.is_disabled("moon"):
+		return
+	moon = Planet.new(PlanetConfig.make_moon())
+	moon.name = "Moon"
+	universe.add_child(moon)
+	var side := _spawn_dir.cross(Vector3.UP).normalized()
+	var dir := (side + _spawn_dir * 0.35).normalized()
+	moon.global_position = planet.global_position + dir * (planet.cfg.radius + 50000.0)
+	moon.set_focus(cam)
+
+
 ## Capital ship (Blender blockout, res://assets/capital_ship.glb): a huge
 ## structure parked in orbit above the spawn area, oriented along its orbital
 ## tangent. Under Universe so the floating origin moves it with everything.
@@ -409,6 +427,14 @@ func _setup_probe(probe: String) -> void:
 	match probe:
 		"overview":
 			_freeze_at(up * (r + 8800.0), -up, east)
+		"moon":
+			if moon != null:
+				var mrel := moon.global_position - planet.global_position
+				# View the SUN-LIT hemisphere (sun_dir points toward the sun).
+				var sdir := sun.global_transform.basis.z
+				var msd := sdir.cross(Vector3.UP).normalized()
+				var camrel := mrel + sdir * (moon.cfg.radius + 1400.0) + msd * 1700.0
+				_freeze_at(camrel, (mrel - camrel).normalized(), Vector3.UP)
 		"capitalship":
 			if capital_ship != null:
 				var cpos := capital_ship.global_position - planet.global_position

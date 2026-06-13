@@ -20,6 +20,12 @@ extends RefCounted
 var radius: float
 var max_h: float
 var floor_d: float
+var crater_strength: float = 0.0
+# Impact craters (moons): F1 distance + cell value per octave.
+var _crater_bd: FastNoiseLite
+var _crater_bv: FastNoiseLite
+var _crater_sd: FastNoiseLite
+var _crater_sv: FastNoiseLite
 
 ## Baked droplet-erosion layers (see tools/bake_erosion.gd). Loaded once,
 ## read-only afterwards -> safe to sample from mesher worker threads.
@@ -59,7 +65,8 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	var s := cfg.terrain_seed
 	# NOTE: no autoload references in this class 窶・it must compile in
 	# --script mode (baker, diagnostics) where autoloads don't exist.
-	if use_patch:
+	# Erosion patches belong to the lush planet; a rocky moon ignores them.
+	if use_patch and not cfg.rocky_world:
 		for path in PATCH_PATHS:
 			if ResourceLoader.exists(path):
 				patches.append(ResourceLoader.load(path))
@@ -81,6 +88,13 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	_boulder = ns.boulder
 	_crag = ns.crag
 	_litho = ns.litho
+
+	crater_strength = cfg.crater_strength
+	if crater_strength > 0.0:
+		_crater_bd = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_DISTANCE)
+		_crater_bv = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_CELL_VALUE)
+		_crater_sd = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_DISTANCE)
+		_crater_sv = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_CELL_VALUE)
 
 
 ## Height in metres relative to sea level for a unit direction (planet-local).
@@ -164,7 +178,9 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 		sink = basin * (maxf(base + hill_h, 0.0) + 10.0) * 1.15
 
 	var h := base + mountain_h + hill_h - carve - sink
-	h = clampf(h, -floor_d, max_h + 60.0)
+	if crater_strength > 0.0:
+		h += _craters(p)
+	h = clampf(h, -floor_d, max_h + 160.0)
 
 	# Baked erosion: blend straight to the ABSOLUTE relaxed surface height.
 	# (Storing a delta and re-adding it over the runtime macro relies on
@@ -239,6 +255,39 @@ func litho_zone(dir: Vector3) -> float:
 ## Terrain surface radius (>= sea level it's rock, < sea level water covers it).
 func surface_radius(dir: Vector3) -> float:
 	return radius + height_at(dir)
+
+
+static func _make_cellular(seed_v: int, freq: float, ret: int) -> FastNoiseLite:
+	var n := FastNoiseLite.new()
+	n.seed = seed_v
+	n.noise_type = FastNoiseLite.TYPE_CELLULAR
+	n.frequency = freq
+	n.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
+	n.cellular_return_type = ret
+	n.cellular_jitter = 0.9
+	return n
+
+
+## Impact-crater field: bowl-shaped depressions with raised rims, two sizes.
+## d = F1 distance to the cell's crater centre (~0 at centre); v gates which
+## cells are cratered and scales their size.
+func _craters(p: Vector3) -> float:
+	return (_crater_octave(_crater_bd, _crater_bv, p, 150.0, 40.0, 0.45)
+		+ _crater_octave(_crater_sd, _crater_sv, p, 36.0, 10.0, 0.50)) * crater_strength
+
+
+func _crater_octave(dn: FastNoiseLite, vn: FastNoiseLite, p: Vector3,
+		depth: float, rim: float, gate: float) -> float:
+	var v := vn.get_noise_3dv(p) * 0.5 + 0.5
+	if v < gate:
+		return 0.0
+	var d: float = clampf(dn.get_noise_3dv(p) * 0.5 + 0.5, 0.0, 1.0)
+	var scale := 0.55 + 0.45 * v
+	# Bowl: deep at the centre, flattening out by d~0.45. Rim: a raised
+	# gaussian ring just outside the bowl. Both fade past the crater.
+	var bowl := -depth * scale * (1.0 - smoothstep(0.0, 0.42, d))
+	var ring := rim * scale * exp(-pow((d - 0.50) / 0.15, 2.0))
+	return bowl + ring
 
 
 ## Deterministic scan for a coastal spawn with mountains nearby. Shared by

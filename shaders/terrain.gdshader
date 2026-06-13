@@ -9,6 +9,7 @@ global uniform vec3 sun_dir;
 
 uniform float planet_radius = 6000.0;
 uniform float snow_base = 240.0;
+uniform bool rock_world = false;   // airless grey moon: no grass/snow/sand
 uniform sampler3D macro_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal2 : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -137,6 +138,16 @@ void fragment() {
 			col = mix(col, vec3(0.84, 0.89, 0.91), falls * 0.8);
 			rough = mix(rough, 0.30, falls);
 		}
+	}
+
+	// Airless moon: override biomes with grey cratered rock (dark maria,
+	// bright highlands, slope-shadowed crater walls).
+	if (rock_world) {
+		float shade = 0.35 + 0.65 * macro;
+		col = mix(vec3(0.17, 0.165, 0.16), vec3(0.60, 0.585, 0.565), shade);
+		col = mix(col, vec3(0.22, 0.225, 0.235), smoothstep(0.42, 0.63, m2) * 0.55);
+		col *= 1.0 - 0.45 * smoothstep(0.18, 0.55, slope);
+		rough = 0.97;
 	}
 
 	ALBEDO = col * (0.85 + 0.30 * macro);

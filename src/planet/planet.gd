@@ -77,13 +77,13 @@ func _ready() -> void:
 			var root := TerrainChunk.new(f, 0, 0.0, 0.0, 1.0, gen)
 			_roots.append(root)
 			_request(root)
-	if not _feature_disabled("ocean"):
+	if cfg.has_ocean and not _feature_disabled("ocean"):
 		_make_ocean()
-	if not _feature_disabled("atmosphere"):
+	if cfg.has_atmosphere and not _feature_disabled("atmosphere"):
 		_make_atmosphere()
-	if not _feature_disabled("clouds"):
+	if cfg.has_clouds and not _feature_disabled("clouds"):
 		_make_clouds()
-	if not _feature_disabled("scatter"):
+	if cfg.has_scatter and not _feature_disabled("scatter"):
 		_make_scatter_assets()
 
 
@@ -312,6 +312,7 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	terrain_material.set_shader_parameter("planet_radius", cfg.radius)
 	terrain_material.set_shader_parameter("snow_base", cfg.max_mountain_height * 0.55)
 	terrain_material.set_shader_parameter("macro_noise", macro)
+	terrain_material.set_shader_parameter("rock_world", cfg.rocky_world)
 
 	# Metre-scale surface normal detail (rock striation / grass clumping).
 	var dn := NoiseTexture2D.new()

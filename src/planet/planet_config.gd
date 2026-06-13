@@ -10,6 +10,18 @@ extends Resource
 @export var ocean_floor_depth: float = 260.0  # max depth below sea level
 @export var terrain_seed: int = 1337
 
+@export_group("World type")
+## Toggle whole subsystems so one config can describe a lush planet or a
+## bare rocky moon. (Dev-probe --disable also gates these.)
+@export var has_ocean: bool = true
+@export var has_atmosphere: bool = true
+@export var has_clouds: bool = true
+@export var has_scatter: bool = true
+## Impact craters (bowl + raised rim), 0 = none. Moons crank this up.
+@export var crater_strength: float = 0.0
+## Grey airless-rock shading (no grass/forest/snow/sand biomes).
+@export var rocky_world: bool = false
+
 @export_group("Terrain noise")
 ## Editable noise stack (each layer is a FastNoiseLite with a live preview).
 ## Leave null and the generator builds TerrainNoiseSet.make_default(seed).
@@ -46,6 +58,25 @@ extends Resource
 @export_group("Surface scatter")
 ## Grass / rock / boulder ground cover. Null → ScatterSettings.make_default().
 @export var scatter: ScatterSettings
+
+
+## A bare, heavily cratered rocky moon — same systems, different config.
+static func make_moon() -> PlanetConfig:
+	var c := PlanetConfig.new()
+	c.radius = 1800.0
+	c.max_mountain_height = 320.0
+	c.ocean_floor_depth = 0.0
+	c.terrain_seed = 5150
+	c.surface_gravity = 3.6
+	c.max_lod_depth = 9
+	c.has_ocean = false
+	c.has_atmosphere = false
+	c.has_clouds = false
+	c.has_scatter = false
+	c.crater_strength = 1.0
+	c.rocky_world = true
+	c.cloud_layers = []
+	return c
 
 
 var gm: float:
