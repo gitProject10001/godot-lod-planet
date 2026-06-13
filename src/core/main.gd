@@ -426,6 +426,29 @@ func _setup_probe(probe: String) -> void:
 			var north3 := gdir.cross(gdir.cross(Vector3.UP)).normalized()
 			_freeze_at(gdir * (r + gh + 22.0),
 				(north3 + gdir * 0.10).normalized(), gdir)
+		"scatter":
+			# Eye-level on the flattest grassy spot nearby, looking
+			# horizontally across the ground — the scatter showcase.
+			var sd := up
+			var best_slope := 1e9
+			var s1 := up.cross(Vector3.UP).normalized()
+			var s2 := up.cross(s1).normalized()
+			for k in range(60):
+				var ang := TAU * 0.61803398875 * float(k)
+				var rad := 900.0 * sqrt(float(k) / 60.0) / r
+				var d := (up + (s1 * cos(ang) + s2 * sin(ang)) * rad).normalized()
+				var dh := planet.gen.height_at(d)
+				if dh < 8.0 or dh > 120.0:
+					continue
+				var sl := (planet.gen.surface_normal(d).cross(d)).length()
+				if sl < best_slope:
+					best_slope = sl
+					sd = d
+			var sh2 := planet.gen.height_at(sd)
+			var seast := sd.cross(Vector3.UP).normalized()
+			# First-person, aimed at the ground a few metres ahead.
+			_freeze_at(sd * (r + sh2 + 2.0), (seast - sd * 0.42).normalized(), sd)
+			ship.set_cockpit_mode(true)
 		"peaks":
 			# Hover close to the face of the tallest mountain in the region —
 			# the worst case for silhouette spikes.

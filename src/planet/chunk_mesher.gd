@@ -142,13 +142,18 @@ static func build(params: Dictionary) -> Dictionary:
 	var cu := ou + size * 0.5
 	var cv := ov + size * 0.5
 	var cdir := (fn + ft * (cu * 2.0 - 1.0) + fb * (cv * 2.0 - 1.0)).normalized()
-	return {
+	var result := {
 		"verts": verts,
 		"norms": norms,
 		"indices": indices,
 		"center": cdir * (radius + gen.height_at(cdir)),
 		"size_m": size * radius * 1.57,
 	}
+	# Surface scatter (grass/rocks/boulders) — same thread, same pure gen.
+	if params.get("scatter", false):
+		result["scatter"] = ScatterBuilder.build(params.face, ou, ov, size,
+			params.depth, gen, params.settings, params.scatter_scale)
+	return result
 
 
 static func _border_indices(res: int) -> Array[PackedInt32Array]:

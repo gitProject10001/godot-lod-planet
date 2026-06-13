@@ -43,6 +43,10 @@ extends Resource
 ## Author decks in scenes/cloud_lab.tscn and save them as .tres.
 @export var cloud_layers: Array[CloudLayer] = []
 
+@export_group("Surface scatter")
+## Grass / rock / boulder ground cover. Null → ScatterSettings.make_default().
+@export var scatter: ScatterSettings
+
 
 var gm: float:
 	get:

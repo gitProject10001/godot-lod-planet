@@ -38,10 +38,22 @@ var atmo_material: ShaderMaterial
 var cloud_material: ShaderMaterial
 var _cloud_layers: Array = []      # {mi, mat, mid radius} per deck
 
+## Surface scatter (grass/rock/boulder). Meshes+materials cached here and
+## referenced by per-chunk MultiMeshes. density_scale is lowered in VR.
+var scatter_density_scale: float = 1.0
+var _scatter_settings: ScatterSettings
+var _scatter_meshes: Array = []    # indexed by ScatterType.Kind
+var _scatter_mats: Array = []
+var _min_scatter_depth: int = 99
+
 
 func _init(p_cfg: PlanetConfig = null) -> void:
 	cfg = p_cfg if p_cfg != null else PlanetConfig.new()
 	gen = TerrainGenerator.new(cfg, not _feature_disabled("erosion"))
+	_scatter_settings = cfg.scatter if cfg.scatter != null else ScatterSettings.make_default()
+	for st in _scatter_settings.types:
+		if st.enabled:
+			_min_scatter_depth = mini(_min_scatter_depth, st.min_depth)
 
 
 ## DevProbe lookup that is safe in the editor and in --script mode, where
@@ -71,6 +83,8 @@ func _ready() -> void:
 		_make_atmosphere()
 	if not _feature_disabled("clouds"):
 		_make_clouds()
+	if not _feature_disabled("scatter"):
+		_make_scatter_assets()
 
 
 func set_focus(node: Node3D) -> void:
@@ -230,6 +244,11 @@ func _dispatch_builds() -> void:
 			"res": cfg.chunk_resolution, "radius": cfg.radius, "gen": gen,
 			"spacing": c.size_m / float(cfg.chunk_resolution),
 		}
+		if not _scatter_meshes.is_empty() and c.depth >= _min_scatter_depth:
+			params["scatter"] = true
+			params["depth"] = c.depth
+			params["settings"] = _scatter_settings
+			params["scatter_scale"] = scatter_density_scale
 		# The worker touches only ChunkMesher (static, pure) and its private
 		# holder array; the main thread reads the holder after the wait.
 		var holder: Array = []
@@ -256,6 +275,11 @@ func _finish_chunk(c: TerrainChunk, result: Dictionary) -> void:
 		c.mesh_instance = mi
 	else:
 		c.mesh_instance.mesh = mesh
+		# Rebuild: drop stale scatter (the only children of a chunk mesh).
+		for old in c.mesh_instance.get_children():
+			old.queue_free()
+	if result.has("scatter"):
+		_attach_scatter(c.mesh_instance, result.scatter)
 	c.state = TerrainChunk.State.READY
 	if _feature_disabled("parallel"):
 		print("[planet] <- ready f%d d%d (%d built)" % [c.face, c.depth, _finished_count])
@@ -442,6 +466,112 @@ static func make_cloud_detail_texture(seed_v: int) -> NoiseTexture3D:
 	dn.frequency = 0.09
 	detail.noise = dn
 	return detail
+
+
+# ------------------------------------------------------------------ scatter
+
+## Turn a chunk's scatter layers into one MultiMeshInstance3D per kind,
+## parented to the chunk mesh so visibility/LOD/free all follow it.
+func _attach_scatter(parent: MeshInstance3D, scatter: Dictionary) -> void:
+	for layer in scatter.layers:
+		var kind: int = layer.kind
+		var xforms: Array = layer.xforms
+		var colors: PackedColorArray = layer.colors
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _scatter_meshes[kind]
+		mm.instance_count = xforms.size()
+		for i in range(xforms.size()):
+			mm.set_instance_transform(i, xforms[i])
+			mm.set_instance_color(i, colors[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.material_override = _scatter_mats[kind]
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
+			if kind == ScatterType.Kind.BOULDER \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(mmi)
+
+
+## Build the cached procedural meshes + materials for each scatter kind once.
+## Per-chunk MultiMeshes reference these; instances are coloured per-blade.
+func _make_scatter_assets() -> void:
+	_scatter_meshes.resize(3)
+	_scatter_mats.resize(3)
+
+	var grass_mat := ShaderMaterial.new()
+	grass_mat.shader = preload("res://shaders/grass.gdshader")
+	_scatter_meshes[ScatterType.Kind.GRASS] = _make_grass_mesh()
+	_scatter_mats[ScatterType.Kind.GRASS] = grass_mat
+
+	# Rock/boulder share a lit material that tints by MultiMesh instance colour.
+	var rock_mat := StandardMaterial3D.new()
+	rock_mat.vertex_color_use_as_albedo = true
+	rock_mat.roughness = 0.92
+	rock_mat.albedo_color = Color.WHITE
+	for st in _scatter_settings.types:
+		if st.mesh != null:
+			_scatter_meshes[st.kind] = st.mesh
+	if _scatter_meshes[ScatterType.Kind.ROCK] == null:
+		_scatter_meshes[ScatterType.Kind.ROCK] = _make_rock_mesh(11, 0.30)
+	if _scatter_meshes[ScatterType.Kind.BOULDER] == null:
+		_scatter_meshes[ScatterType.Kind.BOULDER] = _make_rock_mesh(27, 0.42)
+	_scatter_mats[ScatterType.Kind.ROCK] = rock_mat
+	_scatter_mats[ScatterType.Kind.BOULDER] = rock_mat
+
+
+## A small tuft: several tapered blades (one triangle each, opaque) fanned out
+## around the origin, ~1 m tall. Colour/gradient/wind come from the shader.
+func _make_grass_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9001
+	var blades := 6
+	for b in range(blades):
+		var ang := TAU * float(b) / float(blades) + rng.randf_range(-0.4, 0.4)
+		var dir := Vector3(cos(ang), 0, sin(ang))
+		var side := Vector3(-dir.z, 0, dir.x)
+		var w := 0.05
+		var hgt := rng.randf_range(0.8, 1.1)
+		var lean := dir * rng.randf_range(0.15, 0.4)
+		var base := dir * 0.04
+		var apex := base + Vector3(0, hgt, 0) + lean
+		st.set_uv(Vector2(0, 1)); st.add_vertex(base - side * w)
+		st.set_uv(Vector2(1, 1)); st.add_vertex(base + side * w)
+		st.set_uv(Vector2(0.5, 0)); st.add_vertex(apex)
+	st.generate_normals()
+	return st.commit()
+
+
+## A lumpy low-poly rock: a coarse sphere with per-vertex radial jitter.
+func _make_rock_mesh(seed_v: int, lumpiness: float) -> ArrayMesh:
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.5
+	sphere.height = 1.0
+	sphere.radial_segments = 7
+	sphere.rings = 4
+	var arr := sphere.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	for i in range(verts.size()):
+		var v := verts[i]
+		var n := v.normalized()
+		# Hash by rounded direction so shared verts move together (no cracks).
+		var key := int((n.x + 2.0) * 97.0) * 131 + int((n.y + 2.0) * 97.0) * 17 \
+			+ int((n.z + 2.0) * 97.0)
+		rng.seed = seed_v * 7919 + key
+		verts[i] = v + n * rng.randf_range(-lumpiness, lumpiness) * 0.5
+		verts[i].y *= 0.8   # flatten slightly so they sit, not roll
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	for i in range(idx.size()):
+		st.add_vertex(verts[idx[i]])
+	st.generate_normals()
+	return st.commit()
 
 
 func _make_shell(shell_name: String, r: float, mat: ShaderMaterial,
