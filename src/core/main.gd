@@ -191,10 +191,11 @@ func _try_init_vr() -> void:
 	ship.set_cockpit_mode(true)
 	cam.current = false
 	planet.set_focus(rig.xr_camera)
-	# 72 Hz stereo preset: SSAO off, one cloud deck, LOD depth 8, no MSAA,
-	# slight render-scale headroom. Tune after the first headset session.
+	# 72 Hz stereo preset: SSAO off, one cloud deck, LOD depth 9 (keeps grass,
+	# min_depth 9), thinner scatter, no MSAA, slight render-scale headroom.
 	env_ref.ssao_enabled = false
-	planet.cfg.max_lod_depth = 8
+	planet.cfg.max_lod_depth = 9
+	planet.scatter_density_scale = 0.4
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = 0.9
 	if planet._cloud_layers.size() > 1:

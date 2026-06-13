@@ -1,12 +1,13 @@
 [gd_resource type="Resource" script_class="PlanetConfig" format=3]
 
-[ext_resource type="Script" path="res://src/planet/cloud_layer.gd" id="1_0bo4f"]
-[ext_resource type="Resource" path="res://data/clouds/overcast.tres" id="2_epu7t"]
-[ext_resource type="Resource" path="res://data/default_terrain_noise.tres" id="3_y32ej"]
-[ext_resource type="Script" path="res://src/planet/planet_config.gd" id="4_jh6ai"]
+[ext_resource type="Script" path="res://src/planet/cloud_layer.gd" id="1_epu7t"]
+[ext_resource type="Resource" path="res://data/clouds/overcast.tres" id="2_y32ej"]
+[ext_resource type="Resource" path="res://data/default_terrain_noise.tres" id="3_jh6ai"]
+[ext_resource type="Resource" path="res://data/default_scatter.tres" id="4_vpq6u"]
+[ext_resource type="Script" path="res://src/planet/planet_config.gd" id="5_v3cw7"]
 
-[sub_resource type="Resource" id="Resource_vpq6u"]
-script = ExtResource("1_0bo4f")
+[sub_resource type="Resource" id="Resource_jxkeq"]
+script = ExtResource("1_epu7t")
 type_name = "cirrus"
 inner = 1260.0
 outer = 1430.0
@@ -21,6 +22,7 @@ profile = Vector4(0, 0.35, 0.45, 1)
 light_absorb = 0.35
 
 [resource]
-script = ExtResource("4_jh6ai")
-noise = ExtResource("3_y32ej")
-cloud_layers = Array[ExtResource("1_0bo4f")]([ExtResource("2_epu7t"), SubResource("Resource_vpq6u")])
+script = ExtResource("5_v3cw7")
+noise = ExtResource("3_jh6ai")
+cloud_layers = Array[ExtResource("1_epu7t")]([ExtResource("2_y32ej"), SubResource("Resource_jxkeq")])
+scatter = ExtResource("4_vpq6u")

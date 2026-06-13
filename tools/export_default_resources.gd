@@ -20,9 +20,13 @@ func _init() -> void:
 		_save(cl, path)
 		cloud_assets[genus] = cl
 
+	# Surface scatter defaults (grass/rock/boulder).
+	_save(ScatterSettings.make_default(), "res://data/default_scatter.tres")
+
 	# Default planet config: reference the noise set + the shipped two-deck
 	# sky (overcast low + thin cirrus high, matching the runtime fallback).
 	cfg.noise = ResourceLoader.load("res://data/default_terrain_noise.tres")
+	cfg.scatter = ResourceLoader.load("res://data/default_scatter.tres")
 	var overcast: CloudLayer = ResourceLoader.load("res://data/clouds/overcast.tres")
 	var cirrus := CloudPresets.to_resource("cirrus", {"coverage": 0.42})
 	cfg.cloud_layers = [overcast, cirrus] as Array[CloudLayer]
