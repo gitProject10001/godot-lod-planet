@@ -15,6 +15,8 @@ extends Node3D
 
 const STARFIELD := preload("res://shaders/starfield.gdshader")
 const DEFAULT_CONFIG := "res://data/default_planet.tres"
+const SUN_DISTANCE := 1400000.0   # the star is a real body, ~1.4 Mm away
+const SUN_RADIUS := 105000.0      # ~4.3° disc from the planet
 
 ## Edit this in the Inspector (or leave null to load default_planet.tres) to
 ## drive the whole planet from a saved asset.
@@ -35,6 +37,7 @@ var vr_active := false
 var env_ref: Environment
 var capital_ship: Node3D = null
 var moon: Planet = null
+var sun_body: MeshInstance3D = null
 
 var _spawn_dir := Vector3.UP
 var _sun_rotates := true
@@ -145,9 +148,13 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	if _sun_rotates and not DevProbe.active:
 		sun.rotate(Vector3.UP, dt * TAU / 2400.0)   # 40-minute day
-	RenderingServer.global_shader_parameter_set(
-		"sun_dir", sun.global_transform.basis.z)
+	var sd := sun.global_transform.basis.z
+	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	RenderingServer.global_shader_parameter_set("sun_energy", 1.0)
+	# Keep the star body parked far out along the light direction (tracks
+	# the day cycle and the floating origin via planet.global_position).
+	if sun_body != null and planet != null:
+		sun_body.global_position = planet.global_position + sd * SUN_DISTANCE
 
 
 func _input(event: InputEvent) -> void:
@@ -278,6 +285,42 @@ func _setup_sun() -> void:
 	var east := _spawn_dir.cross(Vector3.UP).normalized()
 	var to_sun := (_spawn_dir * 0.55 + east * 0.84).normalized()
 	sun.global_transform.basis = Basis.looking_at(-to_sun, Vector3.UP).orthonormalized()
+	_make_sun_body()
+
+
+## A real star: a big emissive sphere far out in the light direction (its
+## position is refreshed each frame from sun_dir, so it tracks the day cycle
+## and the floating origin). The WorldEnvironment glow blooms it.
+func _make_sun_body() -> void:
+	if DevProbe.is_disabled("sunbody"):
+		return
+	var mesh := SphereMesh.new()
+	mesh.radius = SUN_RADIUS
+	mesh.height = SUN_RADIUS * 2.0
+	mesh.radial_segments = 64
+	mesh.rings = 32
+	var noise := NoiseTexture3D.new()
+	noise.width = 64
+	noise.height = 64
+	noise.depth = 64
+	noise.seamless = true
+	var fn := FastNoiseLite.new()
+	fn.seed = 7
+	fn.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	fn.fractal_type = FastNoiseLite.FRACTAL_FBM
+	fn.fractal_octaves = 4
+	fn.frequency = 0.05
+	noise.noise = fn
+	var smat := ShaderMaterial.new()
+	smat.shader = preload("res://shaders/sun.gdshader")
+	smat.set_shader_parameter("sun_noise", noise)
+	smat.set_shader_parameter("intensity", 5.5)
+	sun_body = MeshInstance3D.new()
+	sun_body.name = "SunBody"
+	sun_body.mesh = mesh
+	sun_body.material_override = smat
+	sun_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sun_body)
 
 
 func _setup_environment() -> void:
@@ -427,6 +470,11 @@ func _setup_probe(probe: String) -> void:
 	match probe:
 		"overview":
 			_freeze_at(up * (r + 8800.0), -up, east)
+		"sun":
+			# Above the atmosphere, looking straight at the star (cockpit so
+			# the chase ship doesn't block it).
+			_freeze_at(up * (r + 5500.0), sun.global_transform.basis.z, up)
+			ship.set_cockpit_mode(true)
 		"farview":
 			# 130 km out (well beyond the old 90 km far plane), looking back.
 			var fpos := (up + east * 0.3).normalized() * (r + 130000.0)
