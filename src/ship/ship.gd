@@ -19,6 +19,8 @@ signal fired()
 const MAX_THRUST := 38.0          # m/s^2
 const BOOST_MULT := 2.3
 const DRAG_K := 0.00115           # quadratic drag coef at sea-level density
+const DRIVE_EXIT_SPEED := 60.0    # speed the drive brakes back to on release
+const DRIVE_EXIT_TIME := 4.0      # how long the release-brake stays armed, s
 const ALIGN_RATE := 3.2           # how strongly velocity follows the nose in air
 const SHIP_RADIUS := 2.4
 const BOLT_SPEED := 900.0
@@ -37,6 +39,7 @@ var pool: ProjectilePool
 var camera: ShipCamera = null
 var spawn_transform := Transform3D()
 var drive_active := false         # space-drive cruise engaged this frame
+var _drive_exit_t := 0.0          # release-brake countdown after using the drive
 
 var velocity := Vector3.ZERO
 var throttle := 0.35
@@ -238,6 +241,18 @@ func _integrate(dt: float) -> void:
 		if ll0 > 0.5:
 			accel += -lat0 / ll0 * minf(MAX_THRUST * 4.0, ll0 / dt)
 		drive_active = true
+		_drive_exit_t = DRIVE_EXIT_TIME
+	elif _drive_exit_t > 0.0 and not autopilot and air < 0.02 and not landed:
+		# Dropping out of the drive: brake the cruise velocity back down instead
+		# of coasting at warp speed forever (vacuum has no drag to do it). Armed
+		# only just after the drive was used, so it never touches the ascent
+		# autopilot or ordinary Newtonian coasting below DRIVE_EXIT_SPEED.
+		_drive_exit_t -= dt
+		var sp := velocity.length()
+		if sp > DRIVE_EXIT_SPEED:
+			accel += -velocity / sp * minf(MAX_THRUST * 26.0, (sp - DRIVE_EXIT_SPEED) / dt)
+		else:
+			_drive_exit_t = 0.0
 
 	if braking:
 		var up := (global_position - planet.global_position).normalized()
@@ -374,6 +389,7 @@ func _respawn() -> void:
 	velocity = Vector3.ZERO
 	throttle = 0.35
 	_ang_vel = Vector3.ZERO
+	_drive_exit_t = 0.0
 	global_transform = spawn_transform
 	_visual.visible = true
 	GameState.on_player_respawned()
