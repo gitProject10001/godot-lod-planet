@@ -203,8 +203,9 @@ func _try_init_vr() -> void:
 	ship.set_cockpit_mode(true)
 	cam.current = false
 	planet.set_focus(rig.xr_camera)
-	# 72 Hz stereo preset: SSAO off, one cloud deck, LOD depth 9 (keeps grass,
-	# min_depth 9), thinner scatter, no MSAA, slight render-scale headroom.
+	# 72 Hz stereo preset: SSAO off, one cloud deck, LOD depth 9 (scatter still
+	# carries — every far_depth ≤ 9), thinner scatter via density_scale, no
+	# MSAA, slight render-scale headroom.
 	env_ref.ssao_enabled = false
 	planet.cfg.max_lod_depth = 9
 	planet.scatter_density_scale = 0.4

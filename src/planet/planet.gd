@@ -44,8 +44,10 @@ var _cloud_layers: Array = []      # {mi, mat, mid radius} per deck
 ## referenced by per-chunk MultiMeshes. density_scale is lowered in VR.
 var scatter_density_scale: float = 1.0
 var _scatter_settings: ScatterSettings
-var _scatter_meshes: Array = []    # indexed by ScatterType.Kind
+var _scatter_meshes: Array = []      # high-poly near mesh, indexed by Kind
+var _scatter_meshes_far: Array = []  # low-poly far mesh, indexed by Kind
 var _scatter_mats: Array = []
+var _scatter_types: Array = []       # ScatterType, indexed by Kind (for detail_depth)
 var _min_scatter_depth: int = 99
 
 
@@ -55,7 +57,7 @@ func _init(p_cfg: PlanetConfig = null) -> void:
 	_scatter_settings = cfg.scatter if cfg.scatter != null else ScatterSettings.make_default()
 	for st in _scatter_settings.types:
 		if st.enabled:
-			_min_scatter_depth = mini(_min_scatter_depth, st.min_depth)
+			_min_scatter_depth = mini(_min_scatter_depth, st.far_depth)
 
 
 ## DevProbe lookup that is safe in the editor and in --script mode, where
@@ -281,7 +283,7 @@ func _finish_chunk(c: TerrainChunk, result: Dictionary) -> void:
 		for old in c.mesh_instance.get_children():
 			old.queue_free()
 	if result.has("scatter"):
-		_attach_scatter(c.mesh_instance, result.scatter)
+		_attach_scatter(c.mesh_instance, result.scatter, c.depth)
 	c.state = TerrainChunk.State.READY
 	if _feature_disabled("parallel"):
 		print("[planet] <- ready f%d d%d (%d built)" % [c.face, c.depth, _finished_count])
@@ -475,15 +477,20 @@ static func make_cloud_detail_texture(seed_v: int) -> NoiseTexture3D:
 
 ## Turn a chunk's scatter layers into one MultiMeshInstance3D per kind,
 ## parented to the chunk mesh so visibility/LOD/free all follow it.
-func _attach_scatter(parent: MeshInstance3D, scatter: Dictionary) -> void:
+func _attach_scatter(parent: MeshInstance3D, scatter: Dictionary, depth: int) -> void:
 	for layer in scatter.layers:
 		var kind: int = layer.kind
 		var xforms: Array = layer.xforms
 		var colors: PackedColorArray = layer.colors
+		# Near chunks (depth >= detail_depth) get the high-poly mesh; the farther
+		# (shallower) chunks carrying the same world-stable instances use the
+		# low-poly mesh — so a rock refines low→high as the terrain subdivides.
+		var t: ScatterType = _scatter_types[kind]
+		var use_hi := t == null or depth >= t.detail_depth
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = _scatter_meshes[kind]
+		mm.mesh = _scatter_meshes[kind] if use_hi else _scatter_meshes_far[kind]
 		mm.instance_count = xforms.size()
 		for i in range(xforms.size()):
 			mm.set_instance_transform(i, xforms[i])
@@ -501,27 +508,41 @@ func _attach_scatter(parent: MeshInstance3D, scatter: Dictionary) -> void:
 ## Per-chunk MultiMeshes reference these; instances are coloured per-blade.
 func _make_scatter_assets() -> void:
 	_scatter_meshes.resize(3)
+	_scatter_meshes_far.resize(3)
 	_scatter_mats.resize(3)
+	_scatter_types.resize(3)
 
-	# Meshes (override from the resource, else procedural).
+	# Two procedural detail tiers per rocky kind: a richer high-poly mesh for
+	# the near tier (less blocky up close) and the old coarse mesh for the far
+	# tier (cheap to carry out to the horizon). Grass is one tier.
 	_scatter_meshes[ScatterType.Kind.GRASS] = _make_grass_mesh()
+	_scatter_meshes_far[ScatterType.Kind.GRASS] = _scatter_meshes[ScatterType.Kind.GRASS]
+	_scatter_meshes[ScatterType.Kind.ROCK] = _make_rock_mesh(11, 0.30, 12, 8)
+	_scatter_meshes_far[ScatterType.Kind.ROCK] = _make_rock_mesh(11, 0.30, 6, 3)
+	_scatter_meshes[ScatterType.Kind.BOULDER] = _make_rock_mesh(27, 0.42, 16, 10)
+	_scatter_meshes_far[ScatterType.Kind.BOULDER] = _make_rock_mesh(27, 0.42, 7, 4)
+	# Resource overrides win for both tiers (mesh_far falls back to mesh).
 	for st in _scatter_settings.types:
+		_scatter_types[st.kind] = st
 		if st.mesh != null:
 			_scatter_meshes[st.kind] = st.mesh
-	if _scatter_meshes[ScatterType.Kind.ROCK] == null:
-		_scatter_meshes[ScatterType.Kind.ROCK] = _make_rock_mesh(11, 0.30)
-	if _scatter_meshes[ScatterType.Kind.BOULDER] == null:
-		_scatter_meshes[ScatterType.Kind.BOULDER] = _make_rock_mesh(27, 0.42)
+			_scatter_meshes_far[st.kind] = st.mesh
+		if st.mesh_far != null:
+			_scatter_meshes_far[st.kind] = st.mesh_far
 
-	# One material per type with a distance-fade band derived from its
-	# min_depth chunk size, so instances swell in (never blink) and the band
-	# scales with the body (a smaller moon fades scatter in closer).
+	# One material per type. The fade band is derived from the carry (far_depth)
+	# chunk's spawn distance — the distance at which that chunk first appears as
+	# the terrain subdivides: spawn = 2 · split_factor · chunk_size. Fading fully
+	# in by 0.7·spawn guarantees the carrying chunk is already built before the
+	# instance becomes visible, so it swells in instead of popping — even at
+	# speed. Scales with the body (a smaller moon fades scatter in closer).
 	for st in _scatter_settings.types:
-		var size_m: float = (1.0 / pow(2.0, float(st.min_depth))) * cfg.radius * 1.57
+		var size_m: float = (1.0 / pow(2.0, float(st.far_depth))) * cfg.radius * 1.57
+		var spawn: float = 2.0 * cfg.split_factor * size_m
 		var mat := ShaderMaterial.new()
 		mat.shader = GRASS_SHADER if st.kind == ScatterType.Kind.GRASS else ROCK_SHADER
-		mat.set_shader_parameter("fade_near", size_m * 2.5)
-		mat.set_shader_parameter("fade_far", size_m * 4.0)
+		mat.set_shader_parameter("fade_near", spawn * 0.40)
+		mat.set_shader_parameter("fade_far", spawn * 0.70)
 		_scatter_mats[st.kind] = mat
 
 
@@ -549,13 +570,15 @@ func _make_grass_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-## A lumpy low-poly rock: a coarse sphere with per-vertex radial jitter.
-func _make_rock_mesh(seed_v: int, lumpiness: float) -> ArrayMesh:
+## A lumpy rock: a sphere with per-vertex radial jitter. segs/rings set the
+## tessellation so the same rock can be built at two LOD tiers (coarse far,
+## fine near) — the jitter is hashed by direction so both tiers share silhouette.
+func _make_rock_mesh(seed_v: int, lumpiness: float, segs: int = 7, rings: int = 4) -> ArrayMesh:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.5
 	sphere.height = 1.0
-	sphere.radial_segments = 7
-	sphere.rings = 4
+	sphere.radial_segments = segs
+	sphere.rings = rings
 	var arr := sphere.surface_get_arrays(0)
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var rng := RandomNumberGenerator.new()

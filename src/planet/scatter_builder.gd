@@ -35,7 +35,7 @@ static func build(face: int, ou: float, ov: float, size: float, depth: int,
 
 	for st in settings.types:
 		var t: ScatterType = st
-		if not t.enabled or depth < t.min_depth:
+		if not t.enabled or depth < t.far_depth:
 			continue
 		# Larger spacing in VR (density_scale<1) → fewer instances.
 		var sp := t.spacing / sqrt(maxf(scale, 0.05))
