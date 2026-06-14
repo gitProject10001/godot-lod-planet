@@ -21,6 +21,14 @@ extends Resource
 @export var crater_strength: float = 0.0
 ## Grey airless-rock shading (no grass/forest/snow/sand biomes).
 @export var rocky_world: bool = false
+## Tectonic relief: orogenic belts, ridged mountain ranges, rivers & lakes.
+## Off for impact-dominated bodies (moons) so craters — not ranges — define
+## the surface. The planet keeps this on.
+@export var tectonic: bool = true
+## Scales the large-scale regional relief (continental undulation + hills).
+## A small moon needs this low (≈0.2) or its relief dwarfs its radius and the
+## body looks lumpy/egg-shaped instead of round.
+@export var relief_scale: float = 1.0
 
 @export_group("Terrain noise")
 ## Editable noise stack (each layer is a FastNoiseLite with a live preview).
@@ -64,7 +72,7 @@ extends Resource
 static func make_moon() -> PlanetConfig:
 	var c := PlanetConfig.new()
 	c.radius = 1800.0
-	c.max_mountain_height = 320.0
+	c.max_mountain_height = 160.0
 	c.ocean_floor_depth = 0.0
 	c.terrain_seed = 5150
 	c.surface_gravity = 3.6
@@ -75,6 +83,8 @@ static func make_moon() -> PlanetConfig:
 	c.has_scatter = false
 	c.crater_strength = 1.0
 	c.rocky_world = true
+	c.tectonic = false       # impact-dominated: no mountain ranges or rivers
+	c.relief_scale = 0.2     # gentle regional undulation so the body reads round
 	c.cloud_layers = []
 	return c
 

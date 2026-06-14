@@ -20,6 +20,8 @@ extends RefCounted
 var radius: float
 var max_h: float
 var floor_d: float
+var tectonic: bool = true        # mountain belts / ranges / rivers (off for moons)
+var relief_scale: float = 1.0    # scales regional undulation (small for moons)
 var crater_strength: float = 0.0
 # Impact craters (moons): F1 distance + cell value per octave.
 var _crater_bd: FastNoiseLite
@@ -62,6 +64,8 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 	radius = cfg.radius
 	max_h = cfg.max_mountain_height
 	floor_d = cfg.ocean_floor_depth
+	tectonic = cfg.tectonic
+	relief_scale = cfg.relief_scale
 	var s := cfg.terrain_seed
 	# NOTE: no autoload references in this class 窶・it must compile in
 	# --script mode (baker, diagnostics) where autoloads don't exist.
@@ -119,7 +123,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	# lifts the ground around the belts so ranges grow out of uplands.
 	var belt := 0.0
 	var m := 0.0
-	if stage >= 2:
+	if tectonic and stage >= 2:
 		belt = smoothstep(0.42, 0.80, _belts.get_noise_3dv(p) * 0.5 + 0.5)
 		base += belt * land * 55.0
 		# Ridged mountains, gathered along the belts, away from coasts.
@@ -137,7 +141,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	# between catchments with smooth valley floors below.
 	var valley := 0.0
 	var gully := 0.0
-	if stage >= 3:
+	if tectonic and stage >= 3:
 		var dv := absf(_drain_major.get_noise_3dv(p))
 		valley = 1.0 - smoothstep(0.0, 0.22, dv)
 		valley *= valley
@@ -162,7 +166,7 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	# winding canyon just below sea level so water fills it.
 	var carve := 0.0
 	var sink := 0.0
-	if stage >= 4:
+	if tectonic and stage >= 4:
 		var rv := absf(_rivers.get_noise_3dv(p))
 		var ch := 1.0 - smoothstep(0.0, 0.065, rv)
 		ch = ch * ch * (3.0 - 2.0 * ch)
@@ -177,10 +181,15 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 			* smoothstep(0.08, 0.30, c)
 		sink = basin * (maxf(base + hill_h, 0.0) + 10.0) * 1.15
 
-	var h := base + mountain_h + hill_h - carve - sink
+	# Regional relief (continental swell + hills) scales down on small bodies so
+	# the surface reads round; tectonic terms (mountains/rivers) are already 0
+	# when tectonic is off. Craters are added at full depth afterwards.
+	var h := base * relief_scale + mountain_h + hill_h * relief_scale - carve - sink
+	var lo := -floor_d
 	if crater_strength > 0.0:
 		h += _craters(p)
-	h = clampf(h, -floor_d, max_h + 160.0)
+		lo -= 280.0          # let impact bowls cut below the reference sphere
+	h = clampf(h, lo, max_h + 160.0)
 
 	# Baked erosion: blend straight to the ABSOLUTE relaxed surface height.
 	# (Storing a delta and re-adding it over the runtime macro relies on
