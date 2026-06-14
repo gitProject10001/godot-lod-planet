@@ -23,7 +23,10 @@ var floor_d: float
 var tectonic: bool = true        # mountain belts / ranges / rivers (off for moons)
 var relief_scale: float = 1.0    # scales regional undulation (small for moons)
 var crater_strength: float = 0.0
-# Impact craters (moons): F1 distance + cell value per octave.
+# Baked impact craters (tools/bake_craters.gd). When present this realistic
+# global field replaces the analytic cellular fallback below.
+var crater_field: CraterField = null
+# Analytic fallback craters (no bake present): F1 distance + cell value / octave.
 var _crater_bd: FastNoiseLite
 var _crater_bv: FastNoiseLite
 var _crater_sd: FastNoiseLite
@@ -95,10 +98,14 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 
 	crater_strength = cfg.crater_strength
 	if crater_strength > 0.0:
-		_crater_bd = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_DISTANCE)
-		_crater_bv = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_CELL_VALUE)
-		_crater_sd = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_DISTANCE)
-		_crater_sv = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_CELL_VALUE)
+		if ResourceLoader.exists(CraterField.RUNTIME_PATH):
+			crater_field = ResourceLoader.load(CraterField.RUNTIME_PATH)
+		else:
+			# No bake -> the old analytic cellular craters keep the moon usable.
+			_crater_bd = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_DISTANCE)
+			_crater_bv = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_CELL_VALUE)
+			_crater_sd = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_DISTANCE)
+			_crater_sv = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_CELL_VALUE)
 
 
 ## Height in metres relative to sea level for a unit direction (planet-local).
@@ -187,8 +194,14 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 	var h := base * relief_scale + mountain_h + hill_h * relief_scale - carve - sink
 	var lo := -floor_d
 	if crater_strength > 0.0:
-		h += _craters(p)
 		lo -= 280.0          # let impact bowls cut below the reference sphere
+		if crater_field != null:
+			# Baked field: bilinear, with the blurred mip when the mesh is too
+			# coarse to resolve the bake texels (anti-aliasing, like erosion).
+			var ctexel := TAU * crater_field.radius / float(crater_field.width)
+			h += crater_field.sample(dir, spacing > ctexel * 1.3) * crater_strength
+		else:
+			h += _craters(p)
 	h = clampf(h, lo, max_h + 160.0)
 
 	# Baked erosion: blend straight to the ABSOLUTE relaxed surface height.
