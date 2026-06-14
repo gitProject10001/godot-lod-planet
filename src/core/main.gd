@@ -14,6 +14,7 @@ extends Node3D
 ##   └── CanvasLayer/HUD
 
 const STARFIELD := preload("res://shaders/starfield.gdshader")
+const RELATIVITY_POST := preload("res://shaders/relativity_post.gdshader")
 const DEFAULT_CONFIG := "res://data/default_planet.tres"
 const SUN_DISTANCE := 1400000.0   # the star is a real body, ~1.4 Mm away
 const SUN_RADIUS := 105000.0      # ~4.3° disc from the planet
@@ -42,6 +43,7 @@ var sun_body: MeshInstance3D = null
 var _spawn_dir := Vector3.UP
 var _sun_rotates := true
 var _tint_patch := false
+var _rel_rect: ColorRect = null   # relativistic post, shown only while warping
 
 
 ## Assigned config, else the shipped default asset, else code defaults.
@@ -106,6 +108,7 @@ func _ready() -> void:
 	ship.bodies = [planet, moon] if moon != null else [planet]
 
 	_try_init_vr()
+	_setup_relativity_post()
 
 	origin = FloatingOrigin.new()
 	origin.name = "FloatingOrigin"
@@ -155,6 +158,38 @@ func _process(dt: float) -> void:
 	# the day cycle and the floating origin via planet.global_position).
 	if sun_body != null and planet != null:
 		sun_body.global_position = planet.global_position + sd * SUN_DISTANCE
+
+	_update_relativity(ship.warp_beta if ship != null else 0.0)
+
+
+## Feed the relativistic-visual globals (apparent β, world heading, and the
+## heading's screen position) read by the starfield shader + the post layer.
+## β is halved in VR for comfort. DevProbe.force_warp lets a headless probe
+## drive the effect without a human holding G.
+func _update_relativity(p_beta: float) -> void:
+	var beta := p_beta
+	var rdir := Vector3(0, 0, 1)
+	if ship != null and ship.velocity.length() > 1.0:
+		rdir = ship.velocity.normalized()
+	if DevProbe.force_warp > 0.0:
+		beta = DevProbe.force_warp
+		rdir = DevProbe.force_warp_dir
+	if vr_active:
+		beta *= 0.4
+	var rscreen := Vector2(0.5, 0.5)
+	var c3d := get_viewport().get_camera_3d()
+	if c3d != null and beta > 0.001:
+		var ahead := c3d.global_position + rdir * 1000.0
+		if not c3d.is_position_behind(ahead):
+			var vs := get_viewport().get_visible_rect().size
+			if vs.x > 0.0 and vs.y > 0.0:
+				rscreen = c3d.unproject_position(ahead) / vs
+	RenderingServer.global_shader_parameter_set("rel_beta", beta)
+	RenderingServer.global_shader_parameter_set("rel_dir", rdir)
+	RenderingServer.global_shader_parameter_set("rel_screen", rscreen)
+	if _rel_rect != null:
+		# Post off entirely in normal flight (and via --disable=relpost).
+		_rel_rect.visible = beta > 0.001 and not DevProbe.is_disabled("relpost")
 
 
 func _input(event: InputEvent) -> void:
@@ -355,6 +390,29 @@ func _setup_environment() -> void:
 	env_ref = env
 
 
+## Full-screen relativistic post (Doppler tint / beaming / motion streak). On a
+## CanvasLayer at layer 0 — BELOW the HUD's layer (1) — so it reads the 3D frame
+## into SCREEN_TEXTURE but the HUD draws on top of it, staying undistorted. The
+## shader is an identity pass-through until rel_beta rises (drive engaged), so it
+## costs ~nothing in normal flight. (CanvasLayers don't render in XR; in VR only
+## the starfield aberration shows, which suits comfort.)
+func _setup_relativity_post() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "RelativityPost"
+	layer.layer = 0
+	var rect := ColorRect.new()
+	rect.anchor_right = 1.0
+	rect.anchor_bottom = 1.0
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rect.visible = false                  # only while the drive is warping
+	var smat := ShaderMaterial.new()
+	smat.shader = RELATIVITY_POST
+	rect.material = smat
+	layer.add_child(rect)
+	add_child(layer)
+	_rel_rect = rect
+
+
 func _spawn_drones() -> void:
 	if DevProbe.is_disabled("drones"):
 		return
@@ -496,6 +554,21 @@ func _setup_probe(probe: String) -> void:
 				var campos := cpos + side * 1300.0 + radial * 350.0 - radial.cross(side) * 600.0
 				_freeze_at(campos, (cpos - campos).normalized(), radial)
 				ship.set_cockpit_mode(true)
+		"warp":
+			# Deep space looking toward the moon, with the heading along the
+			# view so the star field aberrates toward screen centre. Force the
+			# relativistic visuals on (a probe can't hold G). --warp-beta=0
+			# captures the same framing with the effect off (before/after).
+			var wpos := up * (r + 16000.0)
+			var look := east
+			if moon != null:
+				var mrel := moon.global_position - planet.global_position
+				wpos = mrel * 0.5 + up * 2500.0
+				look = (mrel - wpos).normalized()
+			_freeze_at(wpos, look, up)
+			ship.set_cockpit_mode(true)
+			DevProbe.force_warp = DevProbe.probe_warp_beta
+			DevProbe.force_warp_dir = look
 		"surface":
 			var h := planet.gen.height_at(up)
 			var north := up.cross(east).normalized()

@@ -40,6 +40,10 @@ var camera: ShipCamera = null
 var spawn_transform := Transform3D()
 var drive_active := false         # space-drive cruise engaged this frame
 var _drive_exit_t := 0.0          # release-brake countdown after using the drive
+## Artistic relativistic-effect strength (0..~0.85), an apparent β driven by
+## drive speed. Real β at 3500 m/s is ~1e-5 (invisible), so the SR visuals
+## (aberration/Doppler/beaming in the starfield + post) are scaled by this.
+var warp_beta := 0.0
 
 var velocity := Vector3.ZERO
 var throttle := 0.35
@@ -307,6 +311,14 @@ func _integrate(dt: float) -> void:
 
 	global_position += velocity * dt
 
+	# Apparent β for the relativistic visuals: ramps with cruise speed, but only
+	# in drive context (engaged or still bleeding off on release) so ordinary
+	# flight/orbit never warps. Smoothed so it spools up/down over ~1 s.
+	var beta_target := 0.0
+	if drive_active or _drive_exit_t > 0.0:
+		beta_target = clampf((velocity.length() - 150.0) / (3500.0 - 150.0), 0.0, 1.0) * 0.85
+	warp_beta = lerpf(warp_beta, beta_target, 1.0 - exp(-3.0 * dt))
+
 
 func _collide_ground(_dt: float) -> void:
 	var lp := global_position - planet.global_position
@@ -390,6 +402,7 @@ func _respawn() -> void:
 	throttle = 0.35
 	_ang_vel = Vector3.ZERO
 	_drive_exit_t = 0.0
+	warp_beta = 0.0
 	global_transform = spawn_transform
 	_visual.visible = true
 	GameState.on_player_respawned()

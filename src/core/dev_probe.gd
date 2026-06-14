@@ -10,6 +10,12 @@ var shot_frames: PackedInt32Array = PackedInt32Array()
 var out_prefix: String = "dev_shots/shot"
 var disabled_features: PackedStringArray = PackedStringArray()
 
+# Forces the relativistic space-drive visuals on for a headless capture (a probe
+# can't hold the G key). 0 = off; main._update_relativity reads these.
+var force_warp: float = 0.0
+var force_warp_dir: Vector3 = Vector3(0, 0, 1)
+var probe_warp_beta: float = 0.8   # --warp-beta= : β the "warp" probe forces
+
 var _frame: int = 0
 var _time: float = 0.0
 var _quit_sec: float = -1.0
@@ -31,6 +37,8 @@ func _ready() -> void:
 			out_prefix = arg.get_slice("=", 1)
 		elif arg.begins_with("--disable="):
 			disabled_features = arg.get_slice("=", 1).split(",")
+		elif arg.begins_with("--warp-beta="):
+			probe_warp_beta = float(arg.get_slice("=", 1))
 	if active and shot_frames.is_empty():
 		shot_frames = PackedInt32Array([120])
 
