@@ -20,8 +20,11 @@ const MAX_THRUST := 38.0          # m/s^2
 const BOOST_MULT := 2.3
 const DRAG_K := 0.00115           # quadratic drag coef at sea-level density
 const DRIVE_EXIT_SPEED := 60.0    # speed the drive brakes back to on release
-const DRIVE_EXIT_TIME := 4.0      # how long the release-brake stays armed, s
 const DRIVE_CRUISE_MAX := 12000.0 # deep-space hyperdrive top speed (m/s)
+const DRIVE_BRAKE := 2700.0       # release-brake decel (m/s^2): sheds cruise-max
+                                  # in ~4.5 s regardless of how fast you were going
+const DRIVE_EXIT_TIME := DRIVE_CRUISE_MAX / DRIVE_BRAKE + 1.5  # armed long enough
+                                  # to finish the bleed from full speed (~6 s)
 const ALIGN_RATE := 3.2           # how strongly velocity follows the nose in air
 const SHIP_RADIUS := 2.4
 const BOLT_SPEED := 900.0
@@ -256,7 +259,7 @@ func _integrate(dt: float) -> void:
 		_drive_exit_t -= dt
 		var sp := velocity.length()
 		if sp > DRIVE_EXIT_SPEED:
-			accel += -velocity / sp * minf(MAX_THRUST * 26.0, (sp - DRIVE_EXIT_SPEED) / dt)
+			accel += -velocity / sp * minf(DRIVE_BRAKE, (sp - DRIVE_EXIT_SPEED) / dt)
 		else:
 			_drive_exit_t = 0.0
 
