@@ -21,6 +21,7 @@ const BOOST_MULT := 2.3
 const DRAG_K := 0.00115           # quadratic drag coef at sea-level density
 const DRIVE_EXIT_SPEED := 60.0    # speed the drive brakes back to on release
 const DRIVE_EXIT_TIME := 4.0      # how long the release-brake stays armed, s
+const DRIVE_CRUISE_MAX := 12000.0 # deep-space hyperdrive top speed (m/s)
 const ALIGN_RATE := 3.2           # how strongly velocity follows the nose in air
 const SHIP_RADIUS := 2.4
 const BOLT_SPEED := 900.0
@@ -234,12 +235,12 @@ func _integrate(dt: float) -> void:
 	if controls_enabled and not autopilot and Input.is_key_pressed(KEY_G) \
 			and air < 0.02 and not landed:
 		var alt := planet.altitude_above_terrain(global_position)
-		var cruise := clampf(alt * 0.9, 140.0, 3500.0)
+		var cruise := clampf(alt * 0.9, 140.0, DRIVE_CRUISE_MAX)
 		var along := velocity.dot(fwd)
 		if along < cruise:
-			accel += fwd * MAX_THRUST * 26.0
+			accel += fwd * MAX_THRUST * 40.0
 		else:
-			accel += -fwd * MAX_THRUST * 18.0   # bleed back to the cap
+			accel += -fwd * MAX_THRUST * 22.0   # bleed back to the cap
 		# Hard-trim lateral drift so the drive flies dead straight.
 		var lat0 := velocity - fwd * along
 		var ll0 := lat0.length()
@@ -317,7 +318,7 @@ func _integrate(dt: float) -> void:
 	# flight/orbit never warps. Smoothed so it spools up/down over ~1 s.
 	var beta_target := 0.0
 	if drive_active or _drive_exit_t > 0.0:
-		beta_target = clampf((velocity.length() - 150.0) / (3500.0 - 150.0), 0.0, 1.0) * 0.85
+		beta_target = clampf((velocity.length() - 150.0) / (DRIVE_CRUISE_MAX - 150.0), 0.0, 1.0) * 0.85
 	warp_beta = lerpf(warp_beta, beta_target, 1.0 - exp(-3.0 * dt))
 
 

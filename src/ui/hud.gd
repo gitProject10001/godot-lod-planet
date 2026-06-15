@@ -88,6 +88,7 @@ func _draw() -> void:
 	_draw_crosshair(c)
 	_draw_prograde(cam)
 	_draw_flight_data(sz)
+	_draw_nav(sz)
 	_draw_status_bars(sz)
 	_draw_targets(cam, sz)
 	_draw_beacon(cam)
@@ -127,10 +128,11 @@ func _draw_prograde(cam: Camera3D) -> void:
 func _draw_flight_data(sz: Vector2) -> void:
 	var x := 28.0
 	var y := sz.y - 130.0
+	var body: Planet = ship.planet if ship.planet != null else planet
 	var spd := ship.velocity.length()
-	var agl := planet.altitude_above_terrain(ship.global_position)
-	var asl := (ship.global_position - planet.global_position).length() - planet.cfg.radius
-	var air := planet.air_density_at(ship.global_position)
+	var agl := body.altitude_above_terrain(ship.global_position)
+	var asl := (ship.global_position - body.global_position).length() - body.cfg.radius
+	var air := body.air_density_at(ship.global_position)
 
 	_text(Vector2(x, y), "SPD  %6.0f m/s" % spd, 18, COL_MAIN)
 	_text(Vector2(x, y + 24), "AGL  %6.0f m" % agl, 16, COL_MAIN)
@@ -147,6 +149,47 @@ func _draw_flight_data(sz: Vector2) -> void:
 		COL_WARN if ship.boosting else COL_MAIN)
 	_text(Vector2(x + 158, y + 90), "THR %3.0f%%%s" % [ship.throttle * 100.0,
 		"  BOOST" if ship.boosting else ""], 13, COL_DIM)
+
+
+## NAV: distance to each body's surface + flight time at the current closing
+## speed (only shown when more than one body exists, i.e. once in space).
+func _draw_nav(sz: Vector2) -> void:
+	if ship.bodies.size() <= 1:
+		return
+	var x := 28.0
+	var y := 92.0
+	_text(Vector2(x, y), "NAV", 13, COL_DIM)
+	y += 19
+	var vel := ship.velocity
+	var spd := vel.length()
+	for b in ship.bodies:
+		var p := b as Planet
+		var to := p.global_position - ship.global_position
+		var d := to.length()
+		var dist := maxf(d - p.cfg.radius, 0.0)
+		var line := "%-9s %s" % [p.name.to_upper(), _fmt_dist(dist)]
+		if dist > 1.0 and spd > 1.0:
+			var closing := vel.dot(to / d)         # +ve = approaching
+			if closing > 1.0:
+				line += "  " + _fmt_time(dist / closing)
+		_text(Vector2(x, y), line, 14, COL_MAIN if p == ship.planet else COL_DIM)
+		y += 18
+
+
+func _fmt_dist(m: float) -> String:
+	if m >= 10000.0:
+		return "%5.0f km" % (m / 1000.0)
+	if m >= 1000.0:
+		return "%5.1f km" % (m / 1000.0)
+	return "%5.0f m" % m
+
+
+func _fmt_time(s: float) -> String:
+	if s >= 6000.0:
+		return ">99m"
+	if s >= 60.0:
+		return "%dm%02ds" % [int(s) / 60, int(s) % 60]
+	return "%.0fs" % s
 
 
 func _draw_status_bars(sz: Vector2) -> void:
