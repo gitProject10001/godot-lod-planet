@@ -61,6 +61,7 @@ var _rock: FastNoiseLite
 var _boulder: FastNoiseLite
 var _crag: FastNoiseLite
 var _litho: FastNoiseLite
+var _scatter_cluster: FastNoiseLite   # low-freq "rocky field" patches for scatter
 
 
 func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
@@ -106,6 +107,15 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 			_crater_bv = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_CELL_VALUE)
 			_crater_sd = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_DISTANCE)
 			_crater_sv = _make_cellular(s + 1301, 1.0 / 240.0, FastNoiseLite.RETURN_CELL_VALUE)
+
+	# Low-frequency patch mask so surface scatter clumps into rocky fields /
+	# meadows instead of carpeting evenly (used by debris_field below).
+	_scatter_cluster = FastNoiseLite.new()
+	_scatter_cluster.seed = s + 1717
+	_scatter_cluster.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	_scatter_cluster.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_scatter_cluster.fractal_octaves = 3
+	_scatter_cluster.frequency = 1.0 / 700.0
 
 
 ## Height in metres relative to sea level for a unit direction (planet-local).
@@ -272,6 +282,21 @@ func height_at(dir: Vector3, spacing: float = 0.0, stage: int = 99) -> float:
 ## hard rock holds cliff angles, soft ground slumps into scree fans.
 func litho_zone(dir: Vector3) -> float:
 	return smoothstep(0.55, 0.80, _litho.get_noise_3dv(dir * radius) * 0.5 + 0.5)
+
+
+## Surface-scatter accumulation signals (pure noise reads -> thread-safe for the
+## scatter workers). ScatterBuilder weights these per kind so debris concentrates
+## where it really collects instead of carpeting the surface evenly:
+##   x = gully proximity (1 on drainage lines, where loose rock washes & gathers)
+##   y = cluster value    (RAW low-freq patch field ~[-1,1]; +ve = rocky-field
+##                         patches, -ve = grassy-meadow patches → the two
+##                         anti-correlate so they fall in different places)
+##   z = lithology         (exposed bedrock that sheds rock, 0..1)
+func debris_field(dir: Vector3) -> Vector3:
+	var p := dir * radius
+	var gully := 1.0 - smoothstep(0.0, 0.16, absf(_drain_minor.get_noise_3dv(p)))
+	var cluster := _scatter_cluster.get_noise_3dv(p)
+	return Vector3(gully, cluster, litho_zone(dir))
 
 
 ## Terrain surface radius (>= sea level it's rock, < sea level water covers it).

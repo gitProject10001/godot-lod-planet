@@ -63,9 +63,11 @@ static func build(face: int, ou: float, ov: float, size: float, depth: int,
 				var h := gen.height_at(dir)
 				if h < 0.6:
 					continue                # water / waterline
+				# Accumulation-weighted placement: density VARIES over the surface
+				# (gullies / talus / rocky fields dense, open ground sparse, grass
+				# in meadow clumps) instead of one-per-cell carpet.
 				var slope := _slope(gen, dir, h, radius)
-				var litho := gen.litho_zone(dir)
-				if not _accepts(t.kind, h, slope, litho, rng):
+				if rng.randf() >= _weight(t.kind, h, slope, gen.debris_field(dir)):
 					continue
 
 				var sc := lerpf(t.size.x, t.size.y, rng.randf())
@@ -102,16 +104,37 @@ static func _slope(gen: TerrainGenerator, dir: Vector3, h0: float, radius: float
 	return Vector2(ht - h0, hb - h0).length() / run
 
 
-static func _accepts(kind: int, h: float, slope: float, litho: float,
-		rng: RandomNumberGenerator) -> bool:
+## Placement PROBABILITY 0..1 (density) at a candidate, from the accumulation
+## signals. df = (gully proximity, raw cluster ~[-1,1], lithology). Debris piles
+## up in drainage lines, as talus on moderate slopes, in rocky-lithology zones
+## and rocky-field patches; grass clumps into meadows (negative cluster phase,
+## anti-correlated with the rock fields). A small base keeps clear ground from
+## going completely bare — just sparse.
+static func _weight(kind: int, h: float, slope: float, df: Vector3) -> float:
+	var gully := df.x
+	var cl := df.y                       # raw patch field ~[-1, 1]
+	var litho := df.z
+	# Talus apron: peaks on moderate slopes (debris source above), nothing on
+	# flats (no supply) or cliffs (rock rolls off).
+	var talus := smoothstep(0.18, 0.42, slope) * (1.0 - smoothstep(0.95, 1.5, slope))
 	match kind:
 		ScatterType.Kind.GRASS:
-			return h >= 2.0 and h <= 175.0 and slope < 0.55 and rng.randf() < 0.85
+			if h < 2.0 or h > 175.0:
+				return 0.0
+			var gentle := 1.0 - smoothstep(0.35, 0.62, slope)
+			var meadow := smoothstep(0.0, 0.5, -cl)         # patches where rock-field is absent
+			return clampf(gentle * (0.18 + 0.85 * meadow) * (1.0 - 0.75 * litho), 0.0, 1.0)
 		ScatterType.Kind.ROCK:
-			return h >= 1.0 and h < 300.0 and (slope > 0.30 or litho > 0.3)
+			if h < 1.0 or h >= 300.0:
+				return 0.0
+			var field := smoothstep(0.0, 0.5, cl)
+			return clampf(0.07 + 1.05 * gully + 0.55 * talus + 0.5 * litho + 0.6 * field, 0.0, 1.0)
 		ScatterType.Kind.BOULDER:
-			return h >= 2.0 and h < 320.0 and (slope > 0.18 and slope < 1.4 or litho > 0.4)
-	return false
+			if h < 2.0 or h >= 320.0:
+				return 0.0
+			var field2 := smoothstep(0.0, 0.5, cl)
+			return clampf(0.03 + 0.85 * talus + 0.5 * litho + 0.4 * gully + 0.4 * field2, 0.0, 1.0)
+	return 0.0
 
 
 ## Basis with +Y along the surface normal (approximated by the radial dir),

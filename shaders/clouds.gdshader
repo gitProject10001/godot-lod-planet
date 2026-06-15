@@ -77,13 +77,25 @@ float cloud_density(vec3 p, float lod) {
 	vec3 drift = wind * TIME;
 	vec3 dirp = p / r;
 
-	// --- planetary weather: latitude bands warped into fronts and swirls
+	// --- planetary weather: a deterministic ZONAL CLIMATE (latitude bands)
+	// warped into wavy fronts, gated by large weather systems. Pole = world Y
+	// (the planet isn't spun, so dirp is world-aligned). |latitude| drives the
+	// bands: cloudy equator (ITCZ), clear subtropics (~28°), mid-latitude storm
+	// tracks (~55°), thinning to the poles — like a real planet, not flat noise.
 	vec3 wrp = texture(noise_base, dirp * 1.15 + vec3(0.371)).rgb - 0.5;
-	float bands = texture(noise_base,
-		vec3(dirp.x * 0.7, dirp.y * 2.4, dirp.z * 0.7) * 1.3 + wrp * 0.55 + drift * 2e-5).r;
-	float systems = texture(noise_base, dirp * 2.1 + wrp * 0.9 - drift * 3e-5).r;
-	float weather = bands * 0.45 + systems * 0.72;
-	float cov = coverage * mix(1.0, smoothstep(0.30, 0.74, weather), weather_strength);
+	float a = abs(asin(clamp(dirp.y, -1.0, 1.0)) + wrp.y * 0.45);
+	float e0 = a / 0.22;
+	float e1 = (a - 0.48) / 0.16;
+	float e2 = (a - 0.92) / 0.25;
+	float zonal = clamp(0.42
+		+ 0.70 * exp(-e0 * e0)                     // ITCZ band, cloudy
+		- 0.50 * exp(-e1 * e1)                      // subtropical clear ("deserts")
+		+ 0.55 * exp(-e2 * e2)                      // mid-latitude storm track
+		- 0.35 * smoothstep(1.2, 1.45, a), 0.12, 1.3);
+	// Large weather systems: big clear vs overcast regions drifting through.
+	float systems = texture(noise_base, dirp * 1.2 + wrp * 0.8 - drift * 3e-5).r;
+	float weather = zonal * (0.55 + 0.9 * smoothstep(0.25, 0.75, systems));
+	float cov = coverage * mix(1.0, weather, weather_strength);
 
 	// --- mesoscale: cluster into cumulus cells with clear gaps between.
 	// NOTE: drift must be added in METRES before the frequency multiply —
