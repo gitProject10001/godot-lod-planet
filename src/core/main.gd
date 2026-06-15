@@ -618,6 +618,15 @@ func _setup_probe(probe: String) -> void:
 				var cam0 := rel + ndir * (gas_giant.cfg.nucleus_radius + 1800.0)
 				_freeze_at(cam0, (rel - cam0).normalized(), Vector3.UP)
 				ship.set_cockpit_mode(true)
+		"ring":
+			if gas_giant != null:
+				# In the ring band, just above the plane, looking along it toward
+				# the gas giant: near asteroids stream by, the flat disc beyond.
+				var rel := gas_giant.global_position - planet.global_position
+				var rmid := (gas_giant.cfg.ring_inner + gas_giant.cfg.ring_outer) * 0.5
+				var cam0 := rel + Vector3(rmid, 400.0, 0.0)
+				_freeze_at(cam0, Vector3(-0.5, -0.05, 1.0).normalized(), Vector3.UP)
+				ship.set_cockpit_mode(true)
 		"surface":
 			var h := planet.gen.height_at(up)
 			var north := up.cross(east).normalized()

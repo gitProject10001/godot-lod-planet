@@ -128,6 +128,7 @@ func _physics_process(dt: float) -> void:
 	_update_rotation(dt)
 	_integrate(dt)
 	_collide_ground(dt)
+	_collide_ring()
 	if controls_enabled:
 		_update_weapons(dt)
 	_regen_shield(dt)
@@ -348,6 +349,26 @@ func _collide_ground(_dt: float) -> void:
 		velocity -= n * vn
 	velocity *= 0.86 if on_water else 0.94
 	landed = velocity.length() < 3.0 and throttle < 0.05
+
+
+## Crash off a large asteroid when flying through a gas giant's ring. Small
+## debris is visual-only; only the big rocks (RingField._big) are solid.
+func _collide_ring() -> void:
+	if not planet.cfg.is_gas_giant or planet.ring_field == null:
+		return
+	var hit := planet.ring_field.collide(global_position, SHIP_RADIUS)
+	if hit.is_empty():
+		return
+	var c: Vector3 = hit.center
+	var n := (global_position - c).normalized()
+	global_position = c + n * (float(hit.radius) + SHIP_RADIUS)
+	var vn := velocity.dot(n)
+	if vn < 0.0:
+		var impact := -vn
+		if impact > 16.0:
+			take_damage((impact - 16.0) * 3.0, true)
+		velocity -= n * vn * 1.2          # bounce off
+	velocity *= 0.97
 
 
 # ----------------------------------------------------------------- weapons

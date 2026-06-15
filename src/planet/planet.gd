@@ -18,6 +18,7 @@ const ATMOSPHERE_EXT_SHADER := preload("res://shaders/atmosphere_extinction.gdsh
 const CLOUDS_SHADER := preload("res://shaders/clouds.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 const ROCK_SHADER := preload("res://shaders/rock.gdshader")
+const RING_SHADER := preload("res://shaders/ring.gdshader")
 
 var cfg: PlanetConfig
 var gen: TerrainGenerator
@@ -31,6 +32,7 @@ var _queue: Array = []
 var _flights: Array = []
 var _finished_count: int = 0
 var _focus: Node3D = null
+var ring_field: RingField = null      # streamed fly-through asteroid ring
 var _lod_timer: float = 0.0
 var _last_cam_local := Vector3(0, 0, 1e9)
 
@@ -93,10 +95,15 @@ func _ready() -> void:
 		_make_clouds()
 	if cfg.has_scatter and not _feature_disabled("scatter"):
 		_make_scatter_assets()
+	if cfg.ring_outer > cfg.ring_inner and cfg.ring_inner > 0.0 \
+			and not _feature_disabled("ring"):
+		_make_ring()
 
 
 func set_focus(node: Node3D) -> void:
 	_focus = node
+	if ring_field != null:
+		ring_field.set_focus(node)
 
 
 # ------------------------------------------------------------------ gravity
@@ -404,6 +411,41 @@ func _make_nucleus() -> void:
 	m.emission_energy_multiplier = 0.5   # residual core heat
 	mi.material_override = m
 	add_child(mi)
+
+
+## An equatorial asteroid ring (XZ plane): a far flat banded disc that fades
+## into a streamed field of REAL asteroids you fly through (RingField).
+func _make_ring() -> void:
+	# Far disc: a big flat plane; the shader discards outside the annulus and
+	# fades out near the camera where the asteroid instances take over.
+	var disc := PlaneMesh.new()
+	disc.size = Vector2(cfg.ring_outer * 2.0, cfg.ring_outer * 2.0)
+	disc.subdivide_width = 12
+	disc.subdivide_depth = 12
+	var dmat := ShaderMaterial.new()
+	dmat.shader = RING_SHADER
+	dmat.set_shader_parameter("ring_inner", cfg.ring_inner)
+	dmat.set_shader_parameter("ring_outer", cfg.ring_outer)
+	dmat.render_priority = 2
+	var dmi := MeshInstance3D.new()
+	dmi.name = "RingDisc"
+	dmi.mesh = disc
+	dmi.material_override = dmat
+	dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	dmi.extra_cull_margin = cfg.ring_outer   # flat mesh: keep it from culling early
+	add_child(dmi)
+
+	# Near field: streamed asteroid instances with the rock distance-fade so they
+	# swell in to meet the disc hand-off (fade band ~ the RingField patch).
+	var amesh := _make_rock_mesh(31, 0.5, 9, 5)
+	var amat := ShaderMaterial.new()
+	amat.shader = ROCK_SHADER
+	amat.set_shader_parameter("fade_near", 6500.0)
+	amat.set_shader_parameter("fade_far", 9200.0)
+	ring_field = RingField.new()
+	ring_field.name = "RingField"
+	add_child(ring_field)
+	ring_field.setup(cfg.ring_inner, cfg.ring_outer, _focus, amesh, amat)
 
 
 func _make_ocean() -> void:
