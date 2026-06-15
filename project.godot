@@ -59,4 +59,5 @@ rel_screen={
 [xr]
 
 openxr/enabled=true
+openxr/startup_alert=false
 shaders/enabled=true

@@ -220,10 +220,11 @@ func _input(event: InputEvent) -> void:
 # ------------------------------------------------------------------- VR
 
 ## PCVR via OpenXR (Quest 3 over Link/Air Link/Steam Link). Head-look in
-## the cockpit; the ship is flown exactly as in flat mode. Fails soft: no
-## runtime/headset -> one log line, game runs flat. `--no-vr` forces flat.
+## the cockpit; the ship is flown exactly as in flat mode. OPT-IN: flat is the
+## default, pass `--vr` to enter the headset. (OpenXR's boot-time startup alert
+## is suppressed via project.godot, so a normal flat launch shows no popup.)
 func _try_init_vr() -> void:
-	if DevProbe.active or "--no-vr" in OS.get_cmdline_user_args():
+	if DevProbe.active or not ("--vr" in OS.get_cmdline_user_args()):
 		return
 	var xr := XRServer.find_interface("OpenXR")
 	if xr == null or not xr.is_initialized() and not xr.initialize():
