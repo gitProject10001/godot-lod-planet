@@ -26,6 +26,7 @@ uniform float light_absorb = 1.0;
 uniform float max_march = 12000.0;
 // ---- cloud-TYPE recipe knobs (see CloudPresets; defaults = cumulus) ----
 uniform float weather_strength = 1.0;  // planetary bands/fronts gating
+uniform bool gas_giant = false;        // deep banded opaque gas (no distance fade)
 uniform float cell_strength = 1.0;     // cumulus cell clustering amount
 uniform float detail_strength = 1.0;   // edge erosion (wispiness)
 uniform float streak = 1.0;            // along-wind anisotropy (cirrus >> 1)
@@ -76,6 +77,22 @@ float cloud_density(vec3 p, float lod) {
 	}
 	vec3 drift = wind * TIME;
 	vec3 dirp = p / r;
+
+	// Gas giant: clean horizontal latitude bands (Saturn stripes) with mild
+	// turbulence + one great-spot vortex — NOT the cumulus weather/cell path,
+	// whose blob turbulence shreds the bands.
+	if (gas_giant) {
+		vec3 w = texture(noise_base, dirp * 1.1 + vec3(0.37)).rgb - 0.5;
+		float la = asin(clamp(dirp.y, -1.0, 1.0)) + w.x * 0.12;   // wavy bands
+		float bands = 0.5 + 0.5 * sin(la * 9.0);                  // broad zones
+		bands *= 0.62 + 0.38 * (0.5 + 0.5 * sin(la * 33.0));      // fine sub-bands
+		float turb = texture(noise_base, (p + drift * 0.3) * shape_freq * 2.0).r;
+		float gas = clamp(bands * 1.18 - 0.12 + (turb - 0.5) * 0.55, 0.0, 1.0);
+		float ang = dot(dirp, normalize(vec3(0.62, -0.42, 0.66)));
+		gas = max(gas, smoothstep(0.92, 0.99, ang) * 0.9);        // great spot
+		float prof = smoothstep(0.0, 0.04, h01) * (1.0 - smoothstep(0.96, 1.0, h01));
+		return gas * prof * density_scale * 3.5;
+	}
 
 	// --- planetary weather: a deterministic ZONAL CLIMATE (latitude bands)
 	// warped into wavy fronts, gated by large weather systems. Pole = world Y
@@ -233,8 +250,24 @@ void fragment() {
 			vec3 dirp = p / length(p);
 			float day = smoothstep(-0.10, 0.16, dot(dirp, sun_dir));
 			vec3 warm = mix(vec3(1.0, 0.55, 0.30), vec3(1.0), smoothstep(0.0, 0.28, dot(dirp, sun_dir)));
+			vec3 tint = vec3(1.0);
 			vec3 amb = mix(vec3(0.002, 0.003, 0.007), vec3(0.10, 0.13, 0.19), day);
-			vec3 li = sun_col * warm * light_march(p) * phase * day + amb;
+			if (gas_giant) {
+				// Saturn palette: warm cream / tan / ochre bands by latitude.
+				float lat = asin(clamp(dirp.y, -1.0, 1.0));
+				tint = mix(vec3(0.74, 0.60, 0.40), vec3(0.95, 0.86, 0.66), 0.5 + 0.5 * sin(lat * 7.0));
+				tint = mix(tint, vec3(0.58, 0.41, 0.25), 0.30 * (0.5 + 0.5 * sin(lat * 26.0)));
+				amb = mix(vec3(0.02, 0.012, 0.006), vec3(0.16, 0.13, 0.09), day) * tint;
+			}
+			vec3 li;
+			if (gas_giant) {
+				// Light the gas as a banded colored SURFACE, not a glowing cloud:
+				// the cloud path's ×14 sun blows opaque gas to white and hides the
+				// palette. Here a modest sun term keeps the warm bands visible.
+				li = tint * (vec3(1.0, 0.95, 0.87) * sun_energy * 1.25 * (light_march(p) * day) + amb);
+			} else {
+				li = sun_col * warm * light_march(p) * phase * day + amb;
+			}
 			float step_t = exp(-den * seg * light_absorb);
 			acc += li * trans * (1.0 - step_t);
 			trans *= step_t;
@@ -245,8 +278,11 @@ void fragment() {
 	}
 
 	float alpha = 1.0 - trans;
-	// Fade distant cloud decks into the atmosphere haze.
-	alpha *= exp(-max(start - 3000.0, 0.0) * 4.5e-5);
+	// Fade distant cloud decks into the atmosphere haze — but NOT a gas giant,
+	// which must stay solid-looking from orbit.
+	if (!gas_giant) {
+		alpha *= exp(-max(start - 3000.0, 0.0) * 4.5e-5);
+	}
 	ALBEDO = acc / max(alpha, 1e-4);
 	ALPHA = clamp(alpha, 0.0, 1.0);
 }

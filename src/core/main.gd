@@ -38,6 +38,7 @@ var vr_active := false
 var env_ref: Environment
 var capital_ship: Node3D = null
 var moon: Planet = null
+var gas_giant: Planet = null
 var sun_body: MeshInstance3D = null
 
 var _spawn_dir := Vector3.UP
@@ -105,7 +106,13 @@ func _ready() -> void:
 	ship.beacon_ref = beacon
 	_spawn_capital_ship()
 	_spawn_moon()
-	ship.bodies = [planet, moon] if moon != null else [planet]
+	_spawn_gas_giant()
+	var grav_bodies: Array = [planet]
+	if moon != null:
+		grav_bodies.append(moon)
+	if gas_giant != null:
+		grav_bodies.append(gas_giant)
+	ship.bodies = grav_bodies
 
 	_try_init_vr()
 	_setup_relativity_post()
@@ -460,6 +467,21 @@ func _spawn_moon() -> void:
 	moon.set_focus(cam)
 
 
+## A Saturn-like gas giant parked far out (~300 km, reach it with the space
+## drive). Fly INTO its deep banded storm clouds down to the solid nucleus; an
+## asteroid ring circles it (built in Planet when ring_inner/outer are set).
+func _spawn_gas_giant() -> void:
+	if DevProbe.is_disabled("gasgiant"):
+		return
+	gas_giant = Planet.new(PlanetConfig.make_gas_giant())
+	gas_giant.name = "GasGiant"
+	universe.add_child(gas_giant)
+	var side := _spawn_dir.cross(Vector3.UP).normalized()
+	var dir := (-side + _spawn_dir * 0.25).normalized()   # opposite side from the moon
+	gas_giant.global_position = planet.global_position + dir * (planet.cfg.radius + 300000.0)
+	gas_giant.set_focus(cam)
+
+
 ## Capital ship (Blender blockout, res://assets/capital_ship.glb): a huge
 ## structure parked in orbit above the spawn area, oriented along its orbital
 ## tangent. Under Universe so the floating origin moves it with everything.
@@ -570,6 +592,32 @@ func _setup_probe(probe: String) -> void:
 			ship.set_cockpit_mode(true)
 			DevProbe.force_warp = DevProbe.probe_warp_beta
 			DevProbe.force_warp_dir = look
+		"gasgiant":
+			if gas_giant != null:
+				# Equatorial sun-lit view (world Y = up) so the latitude bands read
+				# as horizontal Saturn stripes, ~60 km off the cloud-tops.
+				var rel := gas_giant.global_position - planet.global_position
+				var sdir := sun.global_transform.basis.z
+				var sflat := (sdir - Vector3.UP * sdir.dot(Vector3.UP)).normalized()
+				var cam0 := rel + sflat * (gas_giant.cfg.radius + 60000.0) + Vector3.UP * 7000.0
+				_freeze_at(cam0, (rel - cam0).normalized(), Vector3.UP)
+				ship.set_cockpit_mode(true)
+		"gasstorm":
+			if gas_giant != null:
+				# Inside the gas (mid-depth), looking along the bands.
+				var rel := gas_giant.global_position - planet.global_position
+				var gdir := (_spawn_dir + Vector3.UP * 0.2).normalized()
+				var cam0 := rel + gdir * (gas_giant.cfg.radius * 0.55)
+				_freeze_at(cam0, gdir.cross(Vector3.UP).normalized(), gdir)
+				ship.set_cockpit_mode(true)
+		"nucleus":
+			if gas_giant != null:
+				# Right next to the solid core, deep inside the gas.
+				var rel := gas_giant.global_position - planet.global_position
+				var ndir := Vector3(1.0, 0.35, 0.2).normalized()
+				var cam0 := rel + ndir * (gas_giant.cfg.nucleus_radius + 1800.0)
+				_freeze_at(cam0, (rel - cam0).normalized(), Vector3.UP)
+				ship.set_cockpit_mode(true)
 		"surface":
 			var h := planet.gen.height_at(up)
 			var north := up.cross(east).normalized()

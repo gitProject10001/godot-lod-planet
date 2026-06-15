@@ -324,14 +324,20 @@ func _collide_ground(_dt: float) -> void:
 	var lp := global_position - planet.global_position
 	var dist := lp.length()
 	var dir := lp / dist
-	var ground_h := planet.gen.height_at(dir)
-	on_water = ground_h < 0.0
-	var surf_r := planet.cfg.radius + maxf(ground_h, 0.0) + SHIP_RADIUS
+	var surf_r: float
+	if planet.cfg.is_gas_giant:
+		# Only the small solid nucleus collides — you fall straight through gas.
+		on_water = false
+		surf_r = planet.cfg.nucleus_radius + SHIP_RADIUS
+	else:
+		var ground_h := planet.gen.height_at(dir)
+		on_water = ground_h < 0.0
+		surf_r = planet.cfg.radius + maxf(ground_h, 0.0) + SHIP_RADIUS
 	landed = false
 	if dist >= surf_r:
 		return
 
-	var n := dir if on_water else planet.gen.surface_normal(dir)
+	var n := dir if (on_water or planet.cfg.is_gas_giant) else planet.gen.surface_normal(dir)
 	global_position = planet.global_position + dir * surf_r
 	var vn := velocity.dot(n)
 	if vn < 0.0:

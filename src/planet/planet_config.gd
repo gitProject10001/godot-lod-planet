@@ -29,6 +29,18 @@ extends Resource
 ## A small moon needs this low (≈0.2) or its relief dwarfs its radius and the
 ## body looks lumpy/egg-shaped instead of round.
 @export var relief_scale: float = 1.0
+## Gas giant: no heightfield terrain. The body `radius` is the gas "surface"
+## (gravity/atmosphere/proximity); the gas is rendered as a deep volumetric
+## banded cloud envelope you fly INTO, and the only solid thing is a small
+## `nucleus_radius` core (collision). The air thickens as you descend.
+@export var is_gas_giant: bool = false
+@export var nucleus_radius: float = 0.0      # solid core radius (gas giants)
+
+@export_group("Ring")
+## Equatorial asteroid ring (Saturn-like). 0 = none. Radii are metres from the
+## body centre; you can fly through real asteroid instances streamed in this band.
+@export var ring_inner: float = 0.0
+@export var ring_outer: float = 0.0
 
 @export_group("Terrain noise")
 ## Editable noise stack (each layer is a FastNoiseLite with a live preview).
@@ -86,6 +98,49 @@ static func make_moon() -> PlanetConfig:
 	c.tectonic = false       # impact-dominated: no mountain ranges or rivers
 	c.relief_scale = 0.2     # gentle regional undulation so the body reads round
 	c.cloud_layers = []
+	return c
+
+
+## A Saturn-like GAS GIANT: a huge banded volumetric gas envelope you fly into,
+## a small solid nucleus you can crash into, and an equatorial asteroid ring.
+static func make_gas_giant() -> PlanetConfig:
+	var c := PlanetConfig.new()
+	c.radius = 26000.0           # gas "surface" radius (gravity/atmo/proximity)
+	c.terrain_seed = 7777
+	c.surface_gravity = 26.0     # massive: pulls you in
+	c.is_gas_giant = true
+	c.nucleus_radius = 3200.0    # the only solid (collision)
+	c.has_ocean = false
+	c.has_atmosphere = false     # the gas (clouds) IS the body; a Rayleigh shell
+	                             # on top just hazes it blue-white
+	c.has_clouds = true          # the gas itself (deep volumetric deck)
+	c.has_scatter = false
+	c.tectonic = false
+	c.rocky_world = true         # nucleus shading
+	c.atmo_height = 4500.0       # soft gas haze / limb above the cloud-tops
+	c.rayleigh_scale_height = 1200.0
+	c.mie_scale_height = 600.0
+	c.sun_intensity = 32.0
+	c.ring_inner = c.radius * 1.35
+	c.ring_outer = c.radius * 2.30
+
+	# The gas = ONE thick, dense, strongly-banded volumetric deck spanning from
+	# just above the nucleus to the cloud-tops (rendered in clouds.gdshader's
+	# gas-giant mode). inner/outer are offsets from `radius`.
+	var gas := CloudLayer.new()
+	gas.type_name = "gas"
+	gas.inner = c.nucleus_radius - c.radius + 500.0   # shell_inner ≈ nucleus+500
+	gas.outer = 900.0                                  # shell_outer just above radius
+	gas.coverage = 0.97
+	gas.density_scale = 0.05
+	gas.cell_freq = 0.0003
+	gas.weather_strength = 1.0
+	gas.cell_strength = 0.12      # gas, not cumulus puffs
+	gas.detail_strength = 0.7
+	gas.streak = 1.0
+	gas.profile = Vector4(0.0, 0.05, 0.95, 1.0)   # gas fills the whole shell
+	gas.light_absorb = 1.0
+	c.cloud_layers = [gas]
 	return c
 
 

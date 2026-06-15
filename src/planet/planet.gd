@@ -75,12 +75,16 @@ static func _feature_disabled(feature: String) -> bool:
 func _ready() -> void:
 	if _feature_disabled("parallel"):
 		cfg.max_parallel_builds = 1
-	_make_terrain_material()
-	if not _feature_disabled("terrain"):
-		for f in range(6):
-			var root := TerrainChunk.new(f, 0, 0.0, 0.0, 1.0, gen)
-			_roots.append(root)
-			_request(root)
+	if cfg.is_gas_giant:
+		# No heightfield terrain — just a small solid nucleus deep inside the gas.
+		_make_nucleus()
+	else:
+		_make_terrain_material()
+		if not _feature_disabled("terrain"):
+			for f in range(6):
+				var root := TerrainChunk.new(f, 0, 0.0, 0.0, 1.0, gen)
+				_roots.append(root)
+				_request(root)
 	if cfg.has_ocean and not _feature_disabled("ocean"):
 		_make_ocean()
 	if cfg.has_atmosphere and not _feature_disabled("atmosphere"):
@@ -111,17 +115,28 @@ func gravity_at(world_pos: Vector3) -> Vector3:
 	return -r / d * g
 
 
-## Metres of air-density altitude; 1.0 at sea level, ~0 in space.
+## Air density (drag factor): 1.0 at sea level, ~0 in space. A gas giant has no
+## sea level — density is thin at the cloud-tops and thickens steeply as you
+## descend, so deep gas drags you down toward the core.
 func air_density_at(world_pos: Vector3) -> float:
-	var alt := (world_pos - global_position).length() - cfg.radius
+	var dist := (world_pos - global_position).length()
+	if cfg.is_gas_giant:
+		if dist >= cfg.radius + cfg.atmo_height:
+			return 0.0
+		var deep := clampf(exp((cfg.radius - dist) / (cfg.radius * 0.22)), 0.0, 7.0)
+		return deep * (1.0 - smoothstep(cfg.radius, cfg.radius + cfg.atmo_height, dist))
+	var alt := dist - cfg.radius
 	if alt > cfg.atmo_height:
 		return 0.0
 	return exp(-maxf(alt, 0.0) / cfg.rayleigh_scale_height) \
 		* (1.0 - smoothstep(cfg.atmo_height * 0.75, cfg.atmo_height, alt))
 
 
-## Radius of the solid/liquid surface a body would collide with.
+## Radius of the solid surface a body would collide with. For a gas giant only
+## the small nucleus is solid — the gas you fly straight through.
 func collision_radius(dir_local: Vector3) -> float:
+	if cfg.is_gas_giant:
+		return cfg.nucleus_radius
 	return cfg.radius + maxf(gen.height_at(dir_local), 0.0)
 
 
@@ -370,6 +385,27 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	return terrain_material
 
 
+## A gas giant's solid core: a small dark rocky sphere with a faint hot glow,
+## deep inside the gas. Collision is the analytic nucleus_radius sphere.
+func _make_nucleus() -> void:
+	var sphere := SphereMesh.new()
+	sphere.radius = cfg.nucleus_radius
+	sphere.height = cfg.nucleus_radius * 2.0
+	sphere.radial_segments = 48
+	sphere.rings = 24
+	var mi := MeshInstance3D.new()
+	mi.name = "Nucleus"
+	mi.mesh = sphere
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.16, 0.13, 0.11)
+	m.roughness = 0.95
+	m.emission_enabled = true
+	m.emission = Color(0.45, 0.13, 0.04)
+	m.emission_energy_multiplier = 0.5   # residual core heat
+	mi.material_override = m
+	add_child(mi)
+
+
 func _make_ocean() -> void:
 	ocean_material = ShaderMaterial.new()
 	ocean_material.shader = OCEAN_SHADER
@@ -429,7 +465,11 @@ func _make_clouds() -> void:
 		mat.shader = CLOUDS_SHADER
 		mat.set_shader_parameter("noise_base", base)
 		mat.set_shader_parameter("noise_detail", detail)
-		mat.set_shader_parameter("planet_radius", cfg.radius)
+		# Gas giant: occlude the march at the nucleus (the gas fills down to it)
+		# and switch the shader into banded-opaque gas mode.
+		mat.set_shader_parameter("planet_radius",
+			cfg.nucleus_radius if cfg.is_gas_giant else cfg.radius)
+		mat.set_shader_parameter("gas_giant", cfg.is_gas_giant)
 		cl.apply_to(mat, cfg.radius)
 		var mi := _make_shell("Clouds_" + cl.type_name,
 			(cfg.radius + cl.outer) * 1.05, mat, 1, 64, 32)
