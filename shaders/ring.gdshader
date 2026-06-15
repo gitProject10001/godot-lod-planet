@@ -43,6 +43,15 @@ void fragment() {
 	float cam_d = distance(CAMERA_POSITION_WORLD, v_world);
 	dens *= smoothstep(near_fade * 0.5, near_fade, cam_d);
 
+	// In-plane vs face-on: flying THROUGH the ring you view the flat sheet
+	// edge-on, where it collapses to a harsh bright line that clashes with the
+	// real 3D asteroids — so dim it near the plane and let the instances carry
+	// the look; from high above (orbit) show the full bright Saturn ring.
+	vec3 center = MODEL_MATRIX[3].xyz;
+	vec3 rnorm = normalize(MODEL_MATRIX[1].xyz);
+	float cam_h = abs(dot(CAMERA_POSITION_WORLD - center, rnorm));
+	dens *= mix(0.16, 1.0, smoothstep(2500.0, 32000.0, cam_h));
+
 	vec3 col = mix(vec3(0.50, 0.47, 0.43), vec3(0.86, 0.83, 0.77), med);
 	ALBEDO = col;
 	EMISSION = col * 0.18;

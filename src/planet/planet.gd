@@ -426,6 +426,9 @@ func _make_ring() -> void:
 	dmat.shader = RING_SHADER
 	dmat.set_shader_parameter("ring_inner", cfg.ring_inner)
 	dmat.set_shader_parameter("ring_outer", cfg.ring_outer)
+	# Wide, far hand-off: the disc only eases in past ~7 km and reaches full at
+	# ~13 km, overlapping the asteroid fade-out so there's no hard seam.
+	dmat.set_shader_parameter("near_fade", 13000.0)
 	dmat.render_priority = 2
 	var dmi := MeshInstance3D.new()
 	dmi.name = "RingDisc"
@@ -440,8 +443,10 @@ func _make_ring() -> void:
 	var amesh := _make_rock_mesh(31, 0.5, 9, 5)
 	var amat := ShaderMaterial.new()
 	amat.shader = ROCK_SHADER
-	amat.set_shader_parameter("fade_near", 6500.0)
-	amat.set_shader_parameter("fade_far", 9200.0)
+	# Asteroids shrink to nothing BEFORE the 11 km patch edge (no hard circle of
+	# tiny rocks) and over a long band that overlaps the disc easing in.
+	amat.set_shader_parameter("fade_near", 7000.0)
+	amat.set_shader_parameter("fade_far", 10600.0)
 	ring_field = RingField.new()
 	ring_field.name = "RingField"
 	add_child(ring_field)

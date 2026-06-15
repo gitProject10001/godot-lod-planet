@@ -15,7 +15,7 @@ var inner := 0.0
 var outer := 0.0
 var thickness := 600.0
 var spacing := 520.0          # metres between candidate asteroids
-var patch := 9000.0           # camera-centred instanced radius (matches ring near_fade)
+var patch := 11000.0          # camera-centred instanced radius (overlaps the disc fade)
 var big_size := 130.0         # scale at/above which an asteroid is collidable
 
 var _focus: Node3D = null
