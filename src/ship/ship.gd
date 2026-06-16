@@ -26,6 +26,12 @@ const DRIVE_BRAKE := 2700.0       # release-brake decel (m/s^2): sheds cruise-ma
 const DRIVE_EXIT_TIME := DRIVE_CRUISE_MAX / DRIVE_BRAKE + 1.5  # armed long enough
                                   # to finish the bleed from full speed (~6 s)
 const ALIGN_RATE := 3.2           # how strongly velocity follows the nose in air
+# Arcade flight assist (vacuum): throttle commands a cruise speed along the nose,
+# momentum snaps to follow it. Gives the advanced ship inertia-damped, point-and-go
+# handling in space. Toggle off (T) for raw Newtonian drift.
+const ARCADE_SPEED := 460.0       # full-throttle cruise (m/s); boost multiplies it
+const ARCADE_ACCEL := 95.0        # how fast speed eases to the commanded cruise (m/s^2)
+const ARCADE_TURN := 4.5          # how fast momentum re-points to the nose (per s)
 const SHIP_RADIUS := 2.4
 const BOLT_SPEED := 900.0
 const FIRE_COOLDOWN := 0.13
@@ -307,17 +313,31 @@ func _integrate(dt: float) -> void:
 		aoa_mult = 1.0 + 1.8 * (1.0 - clampf((velocity / vlen0).dot(fwd), -1.0, 1.0))
 	accel += -velocity * vlen0 * DRAG_K * air * aoa_mult
 
-	# Flight assist in vacuum: thrusters trim lateral velocity so the ship
-	# goes where the nose points (T = drift mode for pure Newtonian flight).
-	# Without this, thin air means "I turn but keep flying the old way",
-	# which reads as broken controls rather than physics.
-	if assist and air < 0.05 and not landed:
-		var lat := velocity - fwd * velocity.dot(fwd)
-		var ll := lat.length()
-		if ll > 0.5:
-			accel += -lat / ll * minf(MAX_THRUST * 0.45, ll / dt)
+	# Autopilot keeps the old lateral trim so the scripted gravity-turn ascent
+	# stays clean (the player gets the fuller arcade assist below instead).
+	if autopilot and air < 0.05 and not landed:
+		var alat := velocity - fwd * velocity.dot(fwd)
+		var all := alat.length()
+		if all > 0.5:
+			accel += -alat / all * minf(MAX_THRUST * 0.45, all / dt)
 
 	velocity += accel * dt
+
+	# Arcade flight assist (vacuum). The throttle commands a cruise speed along
+	# the nose; velocity eases toward it, so backing off the throttle
+	# DECELERATES you (no endless Newtonian drift) and your momentum snaps to
+	# follow where you point — inertia-damped, point-and-go handling for the
+	# advanced ship. T toggles it off for raw drift. Off during the hyperdrive,
+	# its release-brake, the SPACE brake and the ascent autopilot.
+	if assist and air < 0.05 and not landed and not drive_active and not autopilot \
+			and _drive_exit_t <= 0.0 and not braking:
+		var spd := velocity.length()
+		if spd > 3.0:                                   # re-point momentum to the nose
+			velocity = (velocity / spd).slerp(fwd, clampf(ARCADE_TURN * dt, 0.0, 0.6)) * spd
+		var target := throttle * ARCADE_SPEED * (BOOST_MULT if boosting else 1.0)
+		spd = velocity.length()
+		var nspd := move_toward(spd, target, ARCADE_ACCEL * dt)
+		velocity = (velocity / spd if spd > 0.001 else fwd) * nspd
 
 	# Arcade lift: in air the velocity vector chases the nose, giving
 	# plane-like banking turns. Strength ~ air density, so it fades to pure
