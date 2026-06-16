@@ -356,6 +356,16 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	dn.noise = dnn
 	terrain_material.set_shader_parameter("detail_normal", dn)
 
+	# Albedo/AO grain from the SAME noise (raw height, not a normal map): bumps
+	# brighten and pits darken in lockstep with detail_normal, so the colour
+	# detail reads as real relief instead of random mottling.
+	var da := NoiseTexture2D.new()
+	da.width = 512
+	da.height = 512
+	da.seamless = true
+	da.noise = dnn
+	terrain_material.set_shader_parameter("detail_albedo", da)
+
 	# Finer second layer: ~0.9 m features for landing/walking range.
 	var dn2 := NoiseTexture2D.new()
 	dn2.width = 512
@@ -371,6 +381,13 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	dnn2.frequency = 0.045
 	dn2.noise = dnn2
 	terrain_material.set_shader_parameter("detail_normal2", dn2)
+
+	var da2 := NoiseTexture2D.new()
+	da2.width = 512
+	da2.height = 512
+	da2.seamless = true
+	da2.noise = dnn2
+	terrain_material.set_shader_parameter("detail_albedo2", da2)
 
 	# Baked hydraulic-erosion layer -> shader maps (if the bake exists).
 	if gen.patches.size() > 0:

@@ -13,6 +13,10 @@ uniform bool rock_world = false;   // airless grey moon: no grass/snow/sand
 uniform sampler3D macro_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal2 : hint_normal, repeat_enable, filter_linear_mipmap;
+// Albedo/AO grain from the SAME noise as the normals (raw height): correlated
+// surface texture so the ground reads as material, not flat colour.
+uniform sampler2D detail_albedo : repeat_enable, filter_linear_mipmap;
+uniform sampler2D detail_albedo2 : repeat_enable, filter_linear_mipmap;
 
 // Baked droplet-erosion data (R=flow, G=deposit, B=erosion, A=edge mask),
 // mapped with the same exponential map the baker and height function use.
@@ -38,6 +42,21 @@ vec2 patch_uv(vec3 d, vec3 c, vec3 t1v, vec3 t2v, float ext) {
 	float kk = th > 1e-5 ? th / sin(th) : 1.0;
 	vec2 uvm = vec2(dot(d, t1v), dot(d, t2v)) * kk * planet_radius;
 	return uvm / (2.0 * ext) + 0.5;
+}
+
+// Triplanar blend weights from a normal (sharpened so faces don't smear).
+vec3 tri_w(vec3 wn) {
+	vec3 a = pow(abs(wn), vec3(4.0));
+	return a / (a.x + a.y + a.z);
+}
+// Triplanar scalar (R) and normal-perturbation (RG) samples.
+float tri_r(sampler2D t, vec3 p, vec3 w) {
+	return texture(t, p.zy).r * w.x + texture(t, p.xz).r * w.y + texture(t, p.xy).r * w.z;
+}
+vec2 tri_n(sampler2D t, vec3 p, vec3 w) {
+	return (texture(t, p.zy).rg * 2.0 - 1.0) * w.x
+		+ (texture(t, p.xz).rg * 2.0 - 1.0) * w.y
+		+ (texture(t, p.xy).rg * 2.0 - 1.0) * w.z;
 }
 
 uniform vec3 col_grass : source_color = vec3(0.207, 0.366, 0.166);
@@ -150,28 +169,37 @@ void fragment() {
 		rough = 0.97;
 	}
 
+	// ---- metre-scale surface detail (triplanar), faded with distance so far
+	// terrain stays calm; breaks the smooth "plastic" shading up close. The
+	// albedo grain and the normal relief share one projection + the same noise,
+	// so colour mottling lines up with the bumps (raised = lighter, pits darker).
+	float vdist = length(VERTEX);
+	float dstr = 0.55 * exp(-vdist / 1100.0);
+	vec3 wn = normalize(v_lnormal);
+	vec3 aw = tri_w(wn);
+	vec3 pp = v_lpos / 6.5;
+	vec3 p2 = v_lpos / 0.9;
+	float d2s = exp(-vdist / 120.0);
+
+	if (dstr > 0.004) {
+		float fade = clamp(dstr / 0.55, 0.0, 1.0);
+		float g = tri_r(detail_albedo, pp, aw) - 0.5;          // coarse grain
+		if (d2s > 0.02) {
+			g += (tri_r(detail_albedo2, p2, aw) - 0.5) * d2s * 0.7;
+		}
+		// Strong on bare rock, gentle on vegetation, near-off on snow.
+		float amt = mix(0.15, 0.45, rockiness) * (1.0 - 0.7 * snow) * fade;
+		col *= 1.0 + g * amt;
+		rough = clamp(rough - g * 0.20 * fade, 0.0, 1.0);
+	}
+
 	ALBEDO = col * (0.85 + 0.30 * macro);
 	ROUGHNESS = rough;
 
-	// ---- micro normal detail (triplanar), faded with distance so far
-	// terrain stays calm; breaks the smooth "plastic" shading up close.
-	float vdist = length(VERTEX);
-	float dstr = 0.55 * exp(-vdist / 1100.0);
 	if (dstr > 0.004) {
-		vec3 wn = normalize(v_lnormal);
-		vec3 aw = pow(abs(wn), vec3(4.0));
-		aw /= (aw.x + aw.y + aw.z);
-		vec3 pp = v_lpos / 6.5;
-		vec2 pert = (texture(detail_normal, pp.zy).rg * 2.0 - 1.0) * aw.x
-			+ (texture(detail_normal, pp.xz).rg * 2.0 - 1.0) * aw.y
-			+ (texture(detail_normal, pp.xy).rg * 2.0 - 1.0) * aw.z;
-		// Second, finer layer (~0.9 m features) for on-foot / landing range.
-		float d2s = exp(-vdist / 120.0);
+		vec2 pert = tri_n(detail_normal, pp, aw);
 		if (d2s > 0.02) {
-			vec3 p2 = v_lpos / 0.9;
-			pert += ((texture(detail_normal2, p2.zy).rg * 2.0 - 1.0) * aw.x
-				+ (texture(detail_normal2, p2.xz).rg * 2.0 - 1.0) * aw.y
-				+ (texture(detail_normal2, p2.xy).rg * 2.0 - 1.0) * aw.z) * d2s * 0.8;
+			pert += tri_n(detail_normal2, p2, aw) * d2s * 0.8;
 		}
 		vec3 up_ref = abs(wn.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 		vec3 tgt = normalize(cross(wn, up_ref));
