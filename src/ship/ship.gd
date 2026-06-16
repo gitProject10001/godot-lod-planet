@@ -67,6 +67,20 @@ var alive := true
 var landed := false
 var on_water := false
 
+# Upgrade-driven stats (bought at the dock; set via apply_upgrades).
+var bolt_damage := 10.0
+var shield_max := 100.0
+var drive_mult := 1.0             # hyperdrive top-speed multiplier
+var scan_mult := 1.0              # survey scan-speed multiplier
+
+
+## Apply the GameState upgrade levels to the ship stats.
+func apply_upgrades(up: Dictionary) -> void:
+	bolt_damage = 10.0 + 5.0 * float(up.get("weapon", 0))
+	shield_max = 100.0 + 40.0 * float(up.get("shield", 0))
+	drive_mult = 1.0 + 0.35 * float(up.get("drive", 0))
+	scan_mult = 1.0 + 0.5 * float(up.get("scan", 0))
+
 var _ang_vel := Vector3.ZERO      # pitch, yaw, roll rates (rad/s, local axes)
 var _mouse_accum := Vector2.ZERO
 var _mouse_rate := Vector2.ZERO
@@ -238,7 +252,8 @@ func _integrate(dt: float) -> void:
 	if controls_enabled and not autopilot and Input.is_key_pressed(KEY_G) \
 			and air < 0.02 and not landed:
 		var alt := planet.altitude_above_terrain(global_position)
-		var cruise := clampf(alt * 0.9, 140.0, DRIVE_CRUISE_MAX)
+		var cmax := DRIVE_CRUISE_MAX * drive_mult        # hyperdrive upgrade
+		var cruise := clampf(alt * 0.9, 140.0, cmax)
 		var along := velocity.dot(fwd)
 		if along < cruise:
 			accel += fwd * MAX_THRUST * 40.0
@@ -250,7 +265,7 @@ func _integrate(dt: float) -> void:
 		if ll0 > 0.5:
 			accel += -lat0 / ll0 * minf(MAX_THRUST * 4.0, ll0 / dt)
 		drive_active = true
-		_drive_exit_t = DRIVE_EXIT_TIME
+		_drive_exit_t = cmax / DRIVE_BRAKE + 1.5         # brake covers the upgraded top speed
 	elif _drive_exit_t > 0.0 and not autopilot and air < 0.02 and not landed:
 		# Dropping out of the drive: brake the cruise velocity back down instead
 		# of coasting at warp speed forever (vacuum has no drag to do it). Armed
@@ -321,7 +336,7 @@ func _integrate(dt: float) -> void:
 	# flight/orbit never warps. Smoothed so it spools up/down over ~1 s.
 	var beta_target := 0.0
 	if drive_active or _drive_exit_t > 0.0:
-		beta_target = clampf((velocity.length() - 150.0) / (DRIVE_CRUISE_MAX - 150.0), 0.0, 1.0) * 0.85
+		beta_target = clampf((velocity.length() - 150.0) / (DRIVE_CRUISE_MAX * drive_mult - 150.0), 0.0, 1.0) * 0.85
 	warp_beta = lerpf(warp_beta, beta_target, 1.0 - exp(-3.0 * dt))
 
 
@@ -389,7 +404,7 @@ func _update_weapons(dt: float) -> void:
 		var b := global_transform.basis
 		var muzzle := global_position + b * Vector3(2.6 * _muzzle_side, -0.1, -1.2)
 		var aim := -b.z
-		pool.fire(muzzle, velocity + aim * BOLT_SPEED, ProjectilePool.TEAM_PLAYER, 10.0)
+		pool.fire(muzzle, velocity + aim * BOLT_SPEED, ProjectilePool.TEAM_PLAYER, bolt_damage)
 		fired.emit()
 
 
@@ -411,8 +426,8 @@ func take_damage(amount: float, internal_only: bool = false) -> void:
 
 func _regen_shield(dt: float) -> void:
 	_shield_delay -= dt
-	if _shield_delay <= 0.0 and shield < 100.0:
-		shield = minf(shield + 9.0 * dt, 100.0)
+	if _shield_delay <= 0.0 and shield < shield_max:
+		shield = minf(shield + 9.0 * dt, shield_max)
 
 
 func _die() -> void:
@@ -428,7 +443,7 @@ func _die() -> void:
 func _respawn() -> void:
 	alive = true
 	hull = 100.0
-	shield = 100.0
+	shield = shield_max
 	velocity = Vector3.ZERO
 	throttle = 0.35
 	_ang_vel = Vector3.ZERO

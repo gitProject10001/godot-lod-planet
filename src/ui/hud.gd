@@ -13,7 +13,7 @@ const COL_OK := Color(0.5, 1.0, 0.6, 0.9)
 var ship: Ship
 var planet: Planet
 var drones_getter: Callable
-var beacon: Node3D
+var objective_getter: Callable    # main.objective_info(): {pos, label, scan}
 var pilot_node: Pilot = null      # set while on foot: minimal walk HUD
 
 var _font: Font
@@ -28,7 +28,7 @@ func _ready() -> void:
 	_font = ThemeDB.fallback_font
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	GameState.phase_changed.connect(_on_phase)
+	GameState.contract_message.connect(func(t: String): _set_msg(t, 3.5))
 	GameState.drone_destroyed.connect(_on_drone_down)
 	if ship != null:
 		ship.damaged.connect(func(_a): _dmg_flash = 1.0)
@@ -52,17 +52,9 @@ func _set_msg(m: String, dur: float) -> void:
 	_msg_until = dur
 
 
-func _on_phase(phase: int) -> void:
-	match phase:
-		GameState.Phase.CLEARED:
-			_set_msg("AREA CLEAR — BURN FOR THE ORBITAL BEACON", 6.0)
-		GameState.Phase.COMPLETE:
-			_set_msg("", 0.0)
-
-
 func _on_drone_down(remaining: int) -> void:
-	if remaining > 0:
-		_set_msg("TARGET DESTROYED — %d REMAINING" % remaining, 2.0)
+	if remaining > 0 and GameState.phase == GameState.Phase.ACTIVE:
+		_set_msg("HOSTILE DOWN — %d LEFT" % remaining, 1.6)
 
 
 func _draw() -> void:
@@ -91,7 +83,8 @@ func _draw() -> void:
 	_draw_nav(sz)
 	_draw_status_bars(sz)
 	_draw_targets(cam, sz)
-	_draw_beacon(cam)
+	_draw_objective(cam, sz)
+	_draw_contracts(sz)
 	_draw_messages(sz)
 	if _dmg_flash > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, sz), Color(1.0, 0.1, 0.1, 0.22 * _dmg_flash), false, 18.0)
@@ -218,9 +211,12 @@ func _bar(pos: Vector2, w: float, frac: float, col: Color, label: String) -> voi
 
 func _draw_targets(cam: Camera3D, sz: Vector2) -> void:
 	var drones: Array = drones_getter.call() if drones_getter.is_valid() else []
-	_text(Vector2(sz.x - 240, 36), "TARGETS  %d / %d" %
-		[GameState.drones_total - GameState.drones_killed, GameState.drones_total],
-		16, COL_WARN if GameState.phase == GameState.Phase.COMBAT else COL_OK)
+	# Credits / rank, always; bounty counter only while a bounty runs.
+	_text(Vector2(sz.x - 240, 36), "CR %d   RANK %d" % [GameState.credits, GameState.rank + 1],
+		16, COL_OK)
+	if not GameState.active.is_empty() and GameState.active.type == "bounty":
+		_text(Vector2(sz.x - 240, 58), "HOSTILES  %d / %d" %
+			[GameState.drones_total - GameState.drones_killed, GameState.drones_total], 14, COL_WARN)
 	if cam == null:
 		return
 	var nearest: Drone = null
@@ -255,27 +251,75 @@ func _drone_vel(d: Drone) -> Vector3:
 	return tangent.normalized() * d.speed
 
 
-func _draw_beacon(cam: Camera3D) -> void:
-	if beacon == null or cam == null or GameState.phase == GameState.Phase.COMBAT:
+## Marker + arrow to the current objective (the dock, or the active job), with
+## a survey scan bar when scanning. Driven by main.objective_info().
+func _draw_objective(cam: Camera3D, sz: Vector2) -> void:
+	if cam == null or not objective_getter.is_valid():
 		return
-	var p := beacon.global_position
+	var info: Dictionary = objective_getter.call()
+	if info.is_empty():
+		return
+	var p: Vector3 = info.pos
+	var label: String = info.label
 	var dist := ship.global_position.distance_to(p)
+	var col := COL_OK if GameState.phase != GameState.Phase.ACTIVE else COL_WARN
+	var txt := "%s  %0.1f km" % [label, dist / 1000.0]
 	if cam.is_position_behind(p):
-		var sz := size
-		_text(Vector2(sz.x * 0.5 - 80, 70), "BEACON BEHIND  %0.1f km" % (dist / 1000.0), 14, COL_OK)
+		_text(Vector2(sz.x * 0.5 - 90, 70), "‹ " + txt + " ›  (behind)", 14, col)
+	else:
+		var s := cam.unproject_position(p)
+		_diamond(s, 13.0, col, 1.8)
+		_text(s + Vector2(16, 5), txt, 13, col)
+	# Survey scan progress bar (centre-bottom).
+	var scan: float = info.get("scan", -1.0)
+	if scan >= 0.0:
+		var bw := 240.0
+		var bp := Vector2(sz.x * 0.5 - bw * 0.5, sz.y * 0.72)
+		draw_rect(Rect2(bp, Vector2(bw, 12)), COL_DIM, false, 1.0)
+		draw_rect(Rect2(bp, Vector2(bw * scan, 12)), Color(0.85, 0.45, 1.0, 0.9))
+		_text_centered(Vector2(sz.x * 0.5, bp.y - 6), "SCANNING %0.0f%%" % (scan * 100.0), 14, COL_OK)
+
+
+## Contract board + upgrade shop, shown while docked at the capital ship.
+func _draw_contracts(sz: Vector2) -> void:
+	if not GameState.docked:
 		return
-	var s := cam.unproject_position(p)
-	_diamond(s, 13.0, COL_OK, 1.8)
-	_text(s + Vector2(16, 5), "BEACON %0.1f km" % (dist / 1000.0), 13, COL_OK)
+	var x := sz.x * 0.5 - 230.0
+	var y := 96.0
+	draw_rect(Rect2(Vector2(x - 16, y - 26), Vector2(492, 250)), Color(0, 0.02, 0.05, 0.55))
+	_text(Vector2(x, y - 6), "◆ DOCKED — CONTRACT BOARD     CR %d   RANK %d" %
+		[GameState.credits, GameState.rank + 1], 16, COL_OK)
+	y += 22
+	if GameState.active.is_empty():
+		for i in range(GameState.offers.size()):
+			var c: Dictionary = GameState.offers[i]
+			var bl: String = GameState.BODY_LABEL.get(c.body, c.body)
+			_text(Vector2(x, y), "[%d] %-7s  %-18s @ %-11s  +%d cr" %
+				[i + 1, c.type.to_upper(), c.name, bl, c.reward], 14, COL_MAIN)
+			y += 19
+	else:
+		_text(Vector2(x, y), "Active: %s — fly out and complete it." %
+			GameState.active.name, 14, COL_DIM)
+		y += 19
+	y += 8
+	_text(Vector2(x, y), "UPGRADES", 14, COL_DIM)
+	y += 18
+	var keys := {"weapon": 4, "shield": 5, "drive": 6, "scan": 7}
+	for id in GameState.UPGRADE_IDS:
+		var lv: int = GameState.upgrades[id]
+		var cost := GameState.upgrade_cost(id)
+		var can := GameState.credits >= cost
+		_text(Vector2(x, y), "[%d] %-10s Lv%d   %d cr" %
+			[keys[id], GameState.UPGRADE_LABEL[id], lv, cost], 14, COL_OK if can else COL_DIM)
+		y += 18
+	# Discovery log.
+	if not GameState.discoveries.is_empty():
+		y += 6
+		_text(Vector2(x, y), "DISCOVERIES: %d" % GameState.discoveries.size(), 13, COL_DIM)
 
 
 func _draw_messages(sz: Vector2) -> void:
 	var c := sz * 0.5
-	if GameState.phase == GameState.Phase.COMPLETE:
-		_text_centered(Vector2(c.x, c.y - 70), "ORBIT ACHIEVED — DEMO COMPLETE", 30, COL_OK)
-		_text_centered(Vector2(c.x, c.y - 38), "drones destroyed: %d   deaths: %d" %
-			[GameState.drones_killed, GameState.deaths], 16, COL_MAIN)
-		return
 	if not ship.alive:
 		_text_centered(Vector2(c.x, c.y - 60), "SHIP DESTROYED", 28, COL_WARN)
 		_text_centered(Vector2(c.x, c.y - 32), "respawning…  [R] to skip", 15, COL_DIM)

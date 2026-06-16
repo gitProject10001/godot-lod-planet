@@ -29,7 +29,8 @@ var ship: Ship
 var cam: ShipCamera
 var pool: ProjectilePool
 var sun: DirectionalLight3D
-var beacon: Beacon
+var dock_zone: DockZone = null         # hub: dock for contracts + upgrades
+var _survey_poi: SurveyPOI = null      # current survey objective (if any)
 var origin: FloatingOrigin
 var pilot: Pilot = null
 var hud_node: HUD = null
@@ -101,10 +102,8 @@ func _ready() -> void:
 	ship.damaged.connect(func(_a): cam.kick(0.8))
 	ship.fired.connect(func(): cam.kick(0.06))
 
-	_spawn_drones()
-	_spawn_beacon()
-	ship.beacon_ref = beacon
 	_spawn_capital_ship()
+	_spawn_dock()                 # hub at the capital ship (sets ship.beacon_ref)
 	_spawn_moon()
 	_spawn_gas_giant()
 	var grav_bodies: Array = [planet]
@@ -127,8 +126,8 @@ func _ready() -> void:
 		hud_node = HUD.new()
 		hud_node.ship = ship
 		hud_node.planet = planet
-		hud_node.beacon = beacon
 		hud_node.drones_getter = func() -> Array: return drones
+		hud_node.objective_getter = func() -> Dictionary: return objective_info()
 		if vr_active:
 			# In XR a CanvasLayer is invisible: render the same HUD into a
 			# SubViewport shown on a panel above the cockpit dash.
@@ -144,8 +143,9 @@ func _ready() -> void:
 			add_child(layer)
 			layer.add_child(hud_node)
 
-	GameState.register_drones(drones.size())
-	print("[boot] world assembled: %d drones" % drones.size())
+	ship.apply_upgrades(GameState.upgrades)
+	GameState.active_changed.connect(_on_active_changed)
+	print("[boot] world assembled — frontier loop ready")
 
 	if DevProbe.is_disabled("shipsim"):
 		ship.frozen = true
@@ -219,6 +219,16 @@ func _input(event: InputEvent) -> void:
 			planet.terrain_material.set_shader_parameter("patch_tint", _tint_patch)
 		elif event.keycode == KEY_F:
 			_toggle_pilot()
+		elif GameState.docked:
+			# Contract board (while docked): 1/2/3 accept offers, 4-7 buy upgrades.
+			match event.keycode:
+				KEY_1: _accept_offer(0)
+				KEY_2: _accept_offer(1)
+				KEY_3: _accept_offer(2)
+				KEY_4: _buy("weapon")
+				KEY_5: _buy("shield")
+				KEY_6: _buy("drive")
+				KEY_7: _buy("scan")
 	elif event is InputEventMouseButton and event.pressed \
 			and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -421,35 +431,121 @@ func _setup_relativity_post() -> void:
 	_rel_rect = rect
 
 
-func _spawn_drones() -> void:
-	if DevProbe.is_disabled("drones"):
-		return
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4242
-	var t1 := _spawn_dir.cross(Vector3.UP).normalized()
-	var t2 := _spawn_dir.cross(t1).normalized()
-	# Low patrol group ~1km downrange of spawn.
-	var combat_dir := (_spawn_dir + t1 * (1100.0 / planet.cfg.radius)).normalized()
-	for i in range(8):
-		var jitter := (t1 * rng.randf_range(-1, 1) + t2 * rng.randf_range(-1, 1)) \
-			* (rng.randf_range(150.0, 700.0) / planet.cfg.radius)
-		var anchor := (combat_dir + jitter).normalized()
-		var ground := planet.gen.height_at(anchor)
-		var alt := maxf(ground, 0.0) + rng.randf_range(220.0, 520.0)
-		_add_drone(anchor, alt, 9000 + i)
-	# Two high-orbit sentries guarding the way up.
-	for i in range(2):
-		var anchor2 := (_spawn_dir + t1 * rng.randf_range(-0.04, 0.04)
-			+ t2 * rng.randf_range(-0.04, 0.04)).normalized()
-		_add_drone(anchor2, 2600.0 + 300.0 * float(i), 9100 + i)
-
-
-func _add_drone(anchor: Vector3, alt: float, seed_v: int) -> void:
+func _add_drone(body: Planet, anchor: Vector3, alt: float, seed_v: int) -> Drone:
 	var d := Drone.new()
-	d.setup(planet, ship, pool, anchor, alt, seed_v)
+	d.setup(body, ship, pool, anchor, alt, seed_v)
 	universe.add_child(d)
 	d.destroyed.connect(func(dr): drones.erase(dr))
 	drones.append(d)
+	return d
+
+
+# ---------------------------------------------------------- contract loop
+
+## The hub: a dock zone at the capital ship (or above spawn if it failed to
+## load). Docking opens the contract board + upgrades and turns in finished jobs.
+func _spawn_dock() -> void:
+	dock_zone = DockZone.new()
+	dock_zone.name = "DockZone"
+	dock_zone.ship = ship
+	universe.add_child(dock_zone)
+	if capital_ship != null:
+		dock_zone.global_position = capital_ship.global_position
+	else:
+		dock_zone.global_position = planet.global_position \
+			+ _spawn_dir * (planet.cfg.radius + 9000.0)
+	ship.beacon_ref = dock_zone   # cockpit holo points at the dock
+
+
+func _body_for(name: String) -> Planet:
+	match name:
+		"MOON":
+			return moon if moon != null else planet
+		"GASGIANT":
+			return gas_giant if gas_giant != null else planet
+		_:
+			return planet
+
+
+## A direction on the target body to drop the contract objective (deterministic
+## from the seed so a re-frame is stable; sun-lit side).
+func _contract_dir(c: Dictionary) -> Vector3:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(c)
+	var sd := sun.global_transform.basis.z
+	var t := sd.cross(Vector3.UP).normalized()
+	return (sd + t * rng.randf_range(-0.5, 0.5)
+		+ Vector3.UP * rng.randf_range(-0.3, 0.3)).normalized()
+
+
+func _accept_offer(i: int) -> void:
+	if not GameState.docked or not GameState.active.is_empty():
+		return
+	var c := GameState.accept(i)
+	if not c.is_empty():
+		_start_contract(c)
+
+
+func _buy(id: String) -> void:
+	if GameState.docked and GameState.buy_upgrade(id):
+		ship.apply_upgrades(GameState.upgrades)
+
+
+func _start_contract(c: Dictionary) -> void:
+	_clear_objective()
+	var body := _body_for(c.body)
+	var dir := _contract_dir(c)
+	if c.type == "bounty":
+		var base := body.cfg.radius + (5000.0 if c.body == "GASGIANT" else 900.0)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = hash(c) + 1
+		for k in range(c.count):
+			var a := (dir + Vector3(rng.randf_range(-0.04, 0.04),
+				rng.randf_range(-0.04, 0.04), rng.randf_range(-0.04, 0.04))).normalized()
+			var alt := base - body.cfg.radius + rng.randf_range(0.0, 600.0)
+			# Drone reports its own death to GameState.on_drone_killed() → bounty
+			# progress; no extra connect (that would double-count).
+			_add_drone(body, a, alt, 7000 + k)
+	else:
+		_survey_poi = SurveyPOI.new()
+		_survey_poi.ship = ship
+		universe.add_child(_survey_poi)
+		var sr := body.cfg.radius + (6000.0 if c.body == "GASGIANT" else 700.0)
+		_survey_poi.global_position = body.global_position + dir * sr
+
+
+func _clear_objective() -> void:
+	for d in drones.duplicate():
+		d.queue_free()
+	drones.clear()
+	if _survey_poi != null:
+		_survey_poi.queue_free()
+		_survey_poi = null
+
+
+func _on_active_changed() -> void:
+	if GameState.active.is_empty():        # turned in
+		_clear_objective()
+
+
+## What the HUD points its objective marker at: the dock (idle / job done) or the
+## active job's location, plus a label + survey scan progress.
+func objective_info() -> Dictionary:
+	if dock_zone == null:
+		return {}
+	if GameState.phase == GameState.Phase.DONE:
+		return {"pos": dock_zone.global_position, "label": "RETURN TO DOCK", "scan": -1.0}
+	if GameState.active.is_empty():
+		return {"pos": dock_zone.global_position, "label": "DOCK FOR CONTRACTS", "scan": -1.0}
+	var c: Dictionary = GameState.active
+	if c.type == "survey":
+		var sp := _survey_poi.global_position if _survey_poi != null \
+			else _body_for(c.body).global_position
+		var prog := _survey_poi.scan_progress if _survey_poi != null else 0.0
+		return {"pos": sp, "label": "SURVEY", "scan": prog}
+	var left: int = c.count - GameState.drones_killed
+	return {"pos": _body_for(c.body).global_position,
+		"label": "BOUNTY  %d left" % maxi(left, 0), "scan": -1.0}
 
 
 ## A cratered rocky moon parked in orbit ~50 km out — the same Planet class,
@@ -531,15 +627,6 @@ func _all_mesh_instances(n: Node) -> Array:
 	for c in n.get_children():
 		r.append_array(_all_mesh_instances(c))
 	return r
-
-
-func _spawn_beacon() -> void:
-	beacon = Beacon.new()
-	beacon.name = "Beacon"
-	beacon.ship = ship
-	universe.add_child(beacon)
-	beacon.global_position = planet.global_position \
-		+ _spawn_dir * (planet.cfg.radius + 3200.0)
 
 
 # ----------------------------------------------------------------- probes
@@ -627,6 +714,47 @@ func _setup_probe(probe: String) -> void:
 				var cam0 := rel + Vector3(rmid, 400.0, 0.0)
 				_freeze_at(cam0, Vector3(-0.5, -0.05, 1.0).normalized(), Vector3.UP)
 				ship.set_cockpit_mode(true)
+		"dock":
+			# At the dock → the contract board renders.
+			if dock_zone != null:
+				var dp := dock_zone.global_position - planet.global_position
+				var cpos := dp - east * 380.0 + up * 90.0
+				_freeze_at(cpos, (dp - cpos).normalized(), up)
+				ship.set_cockpit_mode(false)
+		"survey":
+			# Force a survey job, sit at the POI mid-scan → marker + scan bar.
+			var sc := {"type": "survey", "body": "PLANET", "count": 0,
+				"done": false, "name": "Survey the anomaly", "reward": 240}
+			GameState.active = sc
+			GameState.phase = GameState.Phase.ACTIVE
+			_start_contract(sc)
+			if _survey_poi != null:
+				_survey_poi.scan_progress = 0.5
+				var pp := _survey_poi.global_position - planet.global_position
+				var cpos := pp - east * 160.0 + up * 30.0
+				_freeze_at(cpos, (pp - cpos).normalized(), up)
+				ship.set_cockpit_mode(false)
+		"bounty":
+			# Force a 1-hostile bounty + auto-fire (like killtest); PASS when the
+			# kill marks the contract DONE — verifies the full bounty path.
+			var bc := {"type": "bounty", "body": "PLANET", "count": 1,
+				"done": false, "name": "Clear 1 hostile", "reward": 220}
+			GameState.active = bc
+			GameState.phase = GameState.Phase.ACTIVE
+			GameState.register_drones(1)
+			var banchor := (up + east * (300.0 / r)).normalized()
+			var bdr := _add_drone(planet, banchor, 400.0, 1)
+			bdr.speed = 0.0
+			bdr.orbit_radius = 0.0
+			GameState.active_changed.connect(func() -> void:
+				if GameState.phase == GameState.Phase.DONE:
+					print("[bounty] PASS — objective complete (return to dock)"))
+			var bdpos := planet.global_position + banchor * (r + 400.0)
+			var bspos := bdpos - east * 240.0 + up * 4.0
+			ship.frozen = true
+			ship.auto_fire = true
+			ship.global_transform = Transform3D(
+				Basis.looking_at((bdpos - bspos).normalized(), up).orthonormalized(), bspos)
 		"surface":
 			var h := planet.gen.height_at(up)
 			var north := up.cross(east).normalized()
@@ -751,7 +879,7 @@ func _setup_probe(probe: String) -> void:
 				d.queue_free()
 			drones.clear()
 			var anchor := (up + east * (300.0 / r)).normalized()
-			_add_drone(anchor, 400.0, 1)
+			_add_drone(planet, anchor, 400.0, 1)
 			var dr: Drone = drones[0]
 			dr.speed = 0.0
 			dr.orbit_radius = 0.0
