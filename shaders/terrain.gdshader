@@ -159,14 +159,16 @@ void fragment() {
 		}
 	}
 
-	// Airless moon: override biomes with grey cratered rock (dark maria,
-	// bright highlands, slope-shadowed crater walls).
+	// Airless moon: grey cratered regolith — neutral, with a wide tonal range
+	// (dark smooth maria → bright highlands), occasional bright fresh-crater
+	// ejecta, and slope-shadowed crater walls.
 	if (rock_world) {
-		float shade = 0.35 + 0.65 * macro;
-		col = mix(vec3(0.17, 0.165, 0.16), vec3(0.60, 0.585, 0.565), shade);
-		col = mix(col, vec3(0.22, 0.225, 0.235), smoothstep(0.42, 0.63, m2) * 0.55);
-		col *= 1.0 - 0.45 * smoothstep(0.18, 0.55, slope);
-		rough = 0.97;
+		float hi = smoothstep(0.26, 0.74, macro);
+		col = mix(vec3(0.185, 0.185, 0.195), vec3(0.70, 0.69, 0.68), hi);
+		col = mix(col, vec3(0.145, 0.145, 0.155), smoothstep(0.40, 0.64, m2) * 0.65); // dark mare
+		col = mix(col, vec3(0.83, 0.82, 0.80), smoothstep(0.82, 0.96, macro) * 0.45); // bright fresh
+		col *= 1.0 - 0.42 * smoothstep(0.16, 0.52, slope);                            // wall AO
+		rough = 0.96;
 	}
 
 	// ---- metre-scale surface detail (triplanar), faded with distance so far
@@ -187,8 +189,12 @@ void fragment() {
 		if (d2s > 0.02) {
 			g += (tri_r(detail_albedo2, p2, aw) - 0.5) * d2s * 0.7;
 		}
-		// Strong on bare rock, gentle on vegetation, near-off on snow.
+		// Strong on bare rock, gentle on vegetation, near-off on snow; the moon's
+		// regolith gets a uniform fine speckle everywhere (not just slopes).
 		float amt = mix(0.15, 0.45, rockiness) * (1.0 - 0.7 * snow) * fade;
+		if (rock_world) {
+			amt = max(amt, 0.34 * fade);
+		}
 		col *= 1.0 + g * amt;
 		rough = clamp(rough - g * 0.20 * fade, 0.0, 1.0);
 	}

@@ -656,6 +656,17 @@ func _setup_probe(probe: String) -> void:
 				var msd := sdir.cross(Vector3.UP).normalized()
 				var camrel := mrel + sdir * (moon.cfg.radius + 1400.0) + msd * 1700.0
 				_freeze_at(camrel, (mrel - camrel).normalized(), Vector3.UP)
+		"moonsurf":
+			if moon != null:
+				# Top-down over a point near the TERMINATOR (sun grazing the
+				# surface → long crater shadows, like the reference photo).
+				var mrel := moon.global_position - planet.global_position
+				var sdir := sun.global_transform.basis.z
+				var term := sdir.cross(Vector3.UP).normalized()   # ~90° from the sun
+				var mup := (term + Vector3.UP * 0.2).normalized()
+				var mh := moon.gen.height_at(mup)
+				var cam0 := mrel + mup * (moon.cfg.radius + mh + 520.0)
+				_freeze_at(cam0, (-mup + sdir * 0.18).normalized(), sdir)
 		"capitalship":
 			if capital_ship != null:
 				var cpos := capital_ship.global_position - planet.global_position
