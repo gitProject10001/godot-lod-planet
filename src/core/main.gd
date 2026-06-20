@@ -19,7 +19,7 @@ const VIGNETTE := preload("res://shaders/vignette.gdshader")
 const DEFAULT_CONFIG := "res://data/default_planet.tres"
 const SUN_DISTANCE := 1400000.0   # the star is a real body, ~1.4 Mm away
 const SUN_RADIUS := 105000.0      # ~4.3° disc from the planet
-const FOG_MAX := 0.55             # max aerial-perspective haze at the far distance (sea level)
+const FOG_MAX := 0.34             # max aerial-perspective haze at the far distance (sea level)
 
 ## Edit this in the Inspector (or leave null to load default_planet.tres) to
 ## drive the whole planet from a saved asset.
@@ -182,7 +182,8 @@ func _process(dt: float) -> void:
 	# distance can get; the near field stays crisp via fog_depth_begin.
 	if env_ref != null and ship != null and ship.planet != null:
 		var air := ship.planet.air_density_at(ship.global_position)
-		env_ref.fog_density = FOG_MAX * clampf(air, 0.0, 1.0)
+		env_ref.fog_density = 0.0 if DevProbe.is_disabled("fog") \
+			else FOG_MAX * clampf(air, 0.0, 1.0)
 
 	_update_relativity(ship.warp_beta if ship != null else 0.0)
 
@@ -435,13 +436,15 @@ func _setup_environment() -> void:
 	# space. The sky dome itself stays clear (fog_sky_affect 0).
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_depth_begin = 1800.0   # crisp within ~1.8 km — nothing near the camera is hazed
-	env.fog_depth_end = 14000.0    # ramps in only past that, full by ~14 km
+	env.fog_depth_begin = 3200.0   # crisp within ~3 km so looking down a slope at
+	env.fog_depth_end = 16000.0    # the valley below stays clear, not a hazy wash
 	env.fog_depth_curve = 2.0      # quadratic: stays light through mid-distance, concentrates far
 	env.fog_density = 0.0          # max-opacity scale (0..1), air-gated in _process
-	env.fog_aerial_perspective = 0.6
+	# Lower aerial-perspective + a dimmer fog colour so the haze doesn't glow
+	# bright-sky-blue over dark/dusk terrain when looking downhill.
+	env.fog_aerial_perspective = 0.4
 	env.fog_sky_affect = 0.0
-	env.fog_light_color = Color(0.62, 0.72, 0.86)
+	env.fog_light_color = Color(0.52, 0.60, 0.72)
 	env.fog_sun_scatter = 0.18
 	# Cinematic grade: a little contrast, pull the neon green back.
 	env.adjustment_enabled = true

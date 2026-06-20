@@ -561,7 +561,7 @@ func _make_clouds() -> void:
 			cloud_material.get_shader_parameter("weather_strength"))
 		terrain_material.set_shader_parameter("cloud_shape_freq", 0.00115)
 		terrain_material.set_shader_parameter("cloud_wind", Vector3(7.0, 0.0, 5.0))
-		terrain_material.set_shader_parameter("cloud_shadow_strength", 0.5)
+		terrain_material.set_shader_parameter("cloud_shadow_strength", 0.3)
 
 
 ## Shared by the cloud lab so previews use identical textures.
