@@ -543,6 +543,26 @@ func _make_clouds() -> void:
 		if cloud_material == null:
 			cloud_material = mat
 
+	# Cast the PRIMARY deck onto the ground as soft, drifting cloud shadows.
+	# The terrain shader re-samples the same low-frequency cloud field toward
+	# the sun (cloud_field.gdshaderinc), so the shadows track the clouds. Wind
+	# and shape_freq aren't set per-layer (apply_to leaves them at the shader
+	# defaults), so we pass those defaults to keep the two fields aligned.
+	# Skipped on the gas giant (no heightfield terrain) and moons (no clouds).
+	if terrain_material != null and cloud_material != null and not cfg.is_gas_giant:
+		var shi: float = cloud_material.get_shader_parameter("shell_inner")
+		var sho: float = cloud_material.get_shader_parameter("shell_outer")
+		terrain_material.set_shader_parameter("cloud_shadows_on", true)
+		terrain_material.set_shader_parameter("cloud_noise", base)
+		terrain_material.set_shader_parameter("cloud_shell_mid", (shi + sho) * 0.5)
+		terrain_material.set_shader_parameter("cloud_cov",
+			cloud_material.get_shader_parameter("coverage"))
+		terrain_material.set_shader_parameter("cloud_weather_strength",
+			cloud_material.get_shader_parameter("weather_strength"))
+		terrain_material.set_shader_parameter("cloud_shape_freq", 0.00115)
+		terrain_material.set_shader_parameter("cloud_wind", Vector3(7.0, 0.0, 5.0))
+		terrain_material.set_shader_parameter("cloud_shadow_strength", 0.5)
+
 
 ## Shared by the cloud lab so previews use identical textures.
 static func make_cloud_base_texture(seed_v: int) -> NoiseTexture3D:

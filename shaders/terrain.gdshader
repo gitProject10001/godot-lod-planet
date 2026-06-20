@@ -7,6 +7,20 @@ render_mode ambient_light_disabled;
 
 global uniform vec3 sun_dir;
 
+// Cloud shadows on the ground: the SAME low-frequency cloud field the
+// volumetric clouds use, sampled toward the sun, so the shadows fall where the
+// clouds are. Wired from the primary cloud deck in Planet._make_clouds; stays
+// off for moons / the gas-giant nucleus / the terrain lab.
+#include "res://shaders/cloud_field.gdshaderinc"
+uniform bool cloud_shadows_on = false;
+uniform sampler3D cloud_noise : repeat_enable, filter_linear_mipmap;
+uniform float cloud_shell_mid = 6800.0;
+uniform float cloud_cov = 0.52;
+uniform float cloud_shape_freq = 0.00115;
+uniform float cloud_weather_strength = 1.0;
+uniform vec3 cloud_wind = vec3(7.0, 0.0, 5.0);
+uniform float cloud_shadow_strength = 0.5;
+
 uniform float planet_radius = 6000.0;
 uniform float snow_base = 240.0;
 uniform bool rock_world = false;   // airless grey moon: no grass/snow/sand
@@ -215,8 +229,10 @@ void fragment() {
 	}
 
 	// Hemispheric ambient: sky-bounce on the day side, faint starlight at night.
+	// Kept low on the day side so shadows (sun + rock + cloud) read with real
+	// contrast instead of being filled flat — they were washed out before.
 	float day = smoothstep(-0.12, 0.18, dot(dir, sun_dir));
-	vec3 amb = mix(vec3(0.004, 0.005, 0.010), vec3(0.054, 0.070, 0.088), day);
+	vec3 amb = mix(vec3(0.004, 0.005, 0.010), vec3(0.036, 0.047, 0.062), day);
 	EMISSION = ALBEDO * amb * (0.55 + 0.45 * clamp(dot(n, dir), 0.0, 1.0));
 }
 
@@ -226,7 +242,14 @@ void light() {
 	float geo = smoothstep(-0.04, 0.10, sun_h);
 	vec3 warm = mix(vec3(1.0, 0.42, 0.16), vec3(1.0), smoothstep(-0.02, 0.30, sun_h));
 	float ndl = clamp(dot(NORMAL, LIGHT), 0.0, 1.0);
+	// Soft cloud shadows drifting over the ground (sampled toward the sun).
+	float csh = 1.0;
+	if (cloud_shadows_on) {
+		csh = cloud_ground_shadow(cloud_noise, v_lpos, sun_dir, cloud_shell_mid,
+			cloud_cov, cloud_shape_freq, cloud_weather_strength, cloud_wind,
+			TIME, cloud_shadow_strength);
+	}
 	// No /PI: Godot's punctual lights fold it into energy semantics, and the
 	// atmosphere inscatter is balanced against engine-convention brightness.
-	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * warm * ndl * ATTENUATION * geo;
+	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * warm * ndl * ATTENUATION * geo * csh;
 }

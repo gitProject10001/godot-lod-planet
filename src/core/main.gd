@@ -163,6 +163,14 @@ func _process(dt: float) -> void:
 	var sd := sun.global_transform.basis.z
 	RenderingServer.global_shader_parameter_set("sun_dir", sd)
 	RenderingServer.global_shader_parameter_set("sun_energy", 1.0)
+	# Real camera position for distance-based effects (scatter LOD fade): during
+	# the shadow pass CAMERA_POSITION_WORLD is the light's camera, not the
+	# player's, so reading it there collapses faded rocks → they cast no shadow.
+	# Feeding the true camera position via a global keeps the fade correct in
+	# every pass, so near rocks stay full-size and DO cast shadows.
+	var acam := get_viewport().get_camera_3d()
+	if acam != null:
+		RenderingServer.global_shader_parameter_set("cam_world", acam.global_position)
 	# Keep the star body parked far out along the light direction (tracks
 	# the day cycle and the floating origin via planet.global_position).
 	if sun_body != null and planet != null:
@@ -341,9 +349,16 @@ func _setup_sun() -> void:
 	sun.light_energy = 1.35
 	sun.light_color = Color(1.0, 0.965, 0.92)
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 2600.0
+	# Range covers the visible terrain so distant mountains self-shadow (was
+	# 2600 → near hills lit that should be in shadow); 4 splits + a big atlas
+	# (8192, project.godot) keep the near cascade sharp enough for rock shadows.
+	sun.directional_shadow_max_distance = 6000.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	sun.light_angular_distance = 0.3
+	sun.directional_shadow_blend_splits = true
+	# Tight angular size: a soft 0.3 deg sun spread the penumbra so wide that
+	# small rocks never formed a dark umbra (their shadow washed to ~grey and
+	# read as "no shadow"). 0.08 keeps a crisp, dark contact shadow.
+	sun.light_angular_distance = 0.08
 	add_child(sun)
 	# Mid-morning light over the spawn coast.
 	var east := _spawn_dir.cross(Vector3.UP).normalized()
@@ -907,6 +922,31 @@ func _setup_probe(probe: String) -> void:
 			var seast := sd.cross(Vector3.UP).normalized()
 			# First-person, aimed at the ground a few metres ahead.
 			_freeze_at(sd * (r + sh2 + 2.0), (seast - sd * 0.42).normalized(), sd)
+			ship.set_cockpit_mode(true)
+		"rockcast":
+			# Diagnostic: low oblique DOWN-view over the flattest lit spot
+			# nearby, sun to the side (looking ~north, sun bears east), so
+			# rock/boulder contact shadows and drifting cloud shadows read.
+			var rc_dir := up
+			var rc_best := 1e9
+			var rc1 := up.cross(Vector3.UP).normalized()
+			var rc2 := up.cross(rc1).normalized()
+			for k in range(60):
+				var ang2 := TAU * 0.61803398875 * float(k)
+				var rad2 := 900.0 * sqrt(float(k) / 60.0) / r
+				var d2 := (up + (rc1 * cos(ang2) + rc2 * sin(ang2)) * rad2).normalized()
+				var dh2 := planet.gen.height_at(d2)
+				if dh2 < 8.0 or dh2 > 120.0:
+					continue
+				var sl2 := (planet.gen.surface_normal(d2).cross(d2)).length()
+				if sl2 < rc_best:
+					rc_best = sl2
+					rc_dir = d2
+			var rh := maxf(planet.gen.height_at(rc_dir), 0.0)
+			var rnorth := rc_dir.cross(east).normalized()
+			# 25 m up, looking ~30 deg down across the field at the natural sun.
+			_freeze_at(rc_dir * (r + rh + 25.0),
+				(rnorth - rc_dir * 0.55).normalized(), rc_dir)
 			ship.set_cockpit_mode(true)
 		"peaks":
 			# Hover close to the face of the tallest mountain in the region —
