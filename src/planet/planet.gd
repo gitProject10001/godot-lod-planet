@@ -602,9 +602,11 @@ func _attach_scatter(parent: MeshInstance3D, scatter: Dictionary, depth: int) ->
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
 		mmi.material_override = _scatter_mats[kind]
-		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON \
-			if kind == ScatterType.Kind.BOULDER \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Rocks + boulders cast shadows so they're grounded; grass stays off
+		# (per-blade shadows are costly and visually negligible).
+		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			if kind == ScatterType.Kind.GRASS \
+			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		parent.add_child(mmi)
 
 

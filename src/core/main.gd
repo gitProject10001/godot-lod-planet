@@ -15,9 +15,11 @@ extends Node3D
 
 const STARFIELD := preload("res://shaders/starfield.gdshader")
 const RELATIVITY_POST := preload("res://shaders/relativity_post.gdshader")
+const VIGNETTE := preload("res://shaders/vignette.gdshader")
 const DEFAULT_CONFIG := "res://data/default_planet.tres"
 const SUN_DISTANCE := 1400000.0   # the star is a real body, ~1.4 Mm away
 const SUN_RADIUS := 105000.0      # ~4.3° disc from the planet
+const FOG_BASE := 0.00025         # aerial-perspective haze density at sea level
 
 ## Edit this in the Inspector (or leave null to load default_planet.tres) to
 ## drive the whole planet from a saved asset.
@@ -165,6 +167,12 @@ func _process(dt: float) -> void:
 	# the day cycle and the floating origin via planet.global_position).
 	if sun_body != null and planet != null:
 		sun_body.global_position = planet.global_position + sd * SUN_DISTANCE
+
+	# Aerial-perspective haze tied to air density: thick at the surface, fading
+	# with altitude to ZERO in space (and hazing inside the gas giant).
+	if env_ref != null and ship != null and ship.planet != null:
+		var air := ship.planet.air_density_at(ship.global_position)
+		env_ref.fog_density = FOG_BASE * clampf(air, 0.0, 1.0)
 
 	_update_relativity(ship.warp_beta if ship != null else 0.0)
 
@@ -402,10 +410,42 @@ func _setup_environment() -> void:
 	env.glow_strength = 1.0
 	env.glow_hdr_threshold = 1.05
 	env.glow_bloom = 0.04
+	# Aerial-perspective haze: distant surface fades into the sky colour for
+	# depth. Density is driven by air density each frame (_process) → thick at
+	# the surface, zero in space. The sky dome itself stays clear.
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_density = 0.0
+	env.fog_aerial_perspective = 0.6
+	env.fog_sky_affect = 0.0
+	env.fog_light_color = Color(0.62, 0.72, 0.86)
+	env.fog_sun_scatter = 0.18
+	# Cinematic grade: a little contrast, pull the neon green back.
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = 1.12
+	env.adjustment_saturation = 0.85
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	env_ref = env
+	_setup_vignette()
+
+
+## Always-on subtle vignette (CanvasLayer under the HUD; invisible in XR).
+func _setup_vignette() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "Vignette"
+	layer.layer = 0
+	var rect := ColorRect.new()
+	rect.anchor_right = 1.0
+	rect.anchor_bottom = 1.0
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var smat := ShaderMaterial.new()
+	smat.shader = VIGNETTE
+	rect.material = smat
+	layer.add_child(rect)
+	add_child(layer)
 
 
 ## Full-screen relativistic post (Doppler tint / beaming / motion streak). On a
