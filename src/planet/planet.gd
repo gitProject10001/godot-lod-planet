@@ -18,6 +18,7 @@ const ATMOSPHERE_EXT_SHADER := preload("res://shaders/atmosphere_extinction.gdsh
 const CLOUDS_SHADER := preload("res://shaders/clouds.gdshader")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 const ROCK_SHADER := preload("res://shaders/rock.gdshader")
+const CONTACT_SHADER := preload("res://shaders/contact_shadow.gdshader")
 const RING_SHADER := preload("res://shaders/ring.gdshader")
 
 var cfg: PlanetConfig
@@ -51,6 +52,8 @@ var _scatter_meshes_far: Array = []  # low-poly far mesh, indexed by Kind
 var _scatter_mats: Array = []
 var _scatter_types: Array = []       # ScatterType, indexed by Kind (for detail_depth)
 var _min_scatter_depth: int = 99
+var _contact_mesh: ArrayMesh         # flat AO-blob quad shared by all rock contact shadows
+var _contact_mat: ShaderMaterial
 
 
 func _init(p_cfg: PlanetConfig = null) -> void:
@@ -561,7 +564,7 @@ func _make_clouds() -> void:
 			cloud_material.get_shader_parameter("weather_strength"))
 		terrain_material.set_shader_parameter("cloud_shape_freq", 0.00115)
 		terrain_material.set_shader_parameter("cloud_wind", Vector3(7.0, 0.0, 5.0))
-		terrain_material.set_shader_parameter("cloud_shadow_strength", 0.3)
+		terrain_material.set_shader_parameter("cloud_shadow_strength", 0.18)
 
 
 ## Shared by the cloud lab so previews use identical textures.
@@ -629,6 +632,35 @@ func _attach_scatter(parent: MeshInstance3D, scatter: Dictionary, depth: int) ->
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		parent.add_child(mmi)
 
+		# Grounded contact shadow: a flat dark AO blob on the ground under each
+		# near rock/boulder, so they read grounded from any sun angle (the cast
+		# shadow alone is too low-contrast on dark grass). Near tier only (close
+		# rocks) to keep it cheap; rocks tumble + sink, so derive the ground
+		# point and surface-up (planet radial) per instance.
+		if kind != ScatterType.Kind.GRASS and use_hi and _contact_mesh != null:
+			var cmm := MultiMesh.new()
+			cmm.transform_format = MultiMesh.TRANSFORM_3D
+			cmm.mesh = _contact_mesh
+			cmm.instance_count = xforms.size()
+			for i in range(xforms.size()):
+				var xf: Transform3D = xforms[i]
+				var nrm := xf.origin.normalized()      # planet radial = surface up
+				var scl := xf.basis.get_scale().x
+				var surf := xf.origin + nrm * (scl * 0.25 + 0.04)  # un-sink + lift
+				var rad := scl * 0.7                   # ~1.4x the rock's radius
+				var tx := nrm.cross(Vector3.UP)
+				if tx.length() < 0.01:
+					tx = nrm.cross(Vector3.RIGHT)
+				tx = tx.normalized()
+				var tz := nrm.cross(tx).normalized()
+				cmm.set_instance_transform(i, Transform3D(
+					Basis(tx * rad, nrm, tz * rad), surf))
+			var cmmi := MultiMeshInstance3D.new()
+			cmmi.multimesh = cmm
+			cmmi.material_override = _contact_mat
+			cmmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(cmmi)
+
 
 ## Build the cached procedural meshes + materials for each scatter kind once.
 ## Per-chunk MultiMeshes reference these; instances are coloured per-blade.
@@ -637,6 +669,22 @@ func _make_scatter_assets() -> void:
 	_scatter_meshes_far.resize(3)
 	_scatter_mats.resize(3)
 	_scatter_types.resize(3)
+
+	# Contact-shadow blob: one shared flat quad (XZ plane, +Y up); the shader
+	# darkens it radially. Instanced under each near rock so they read grounded.
+	var cst := SurfaceTool.new()
+	cst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var quad := [Vector3(-0.5, 0, -0.5), Vector3(0.5, 0, -0.5),
+		Vector3(0.5, 0, 0.5), Vector3(-0.5, 0, 0.5)]
+	var uvq := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	for ti in [0, 1, 2, 0, 2, 3]:
+		cst.set_normal(Vector3.UP)
+		cst.set_uv(uvq[ti])
+		cst.add_vertex(quad[ti])
+	_contact_mesh = cst.commit()
+	_contact_mat = ShaderMaterial.new()
+	_contact_mat.shader = CONTACT_SHADER
+	_contact_mat.set_shader_parameter("darkness", 0.5)
 
 	# Two procedural detail tiers per rocky kind: a richer high-poly mesh for
 	# the near tier (less blocky up close) and the old coarse mesh for the far

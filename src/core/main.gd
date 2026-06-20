@@ -347,7 +347,7 @@ func _place_ship_at_spawn() -> void:
 func _setup_sun() -> void:
 	sun = DirectionalLight3D.new()
 	sun.name = "Sun"
-	sun.light_energy = 1.35
+	sun.light_energy = 1.55   # brighter direct sun so cast shadows read with contrast
 	sun.light_color = Color(1.0, 0.965, 0.92)
 	sun.shadow_enabled = true
 	# Range covers the visible terrain so distant mountains self-shadow (was
