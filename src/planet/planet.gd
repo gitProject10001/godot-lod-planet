@@ -699,7 +699,7 @@ func _make_grass_mesh() -> ArrayMesh:
 ## A lumpy rock: a sphere with per-vertex radial jitter. segs/rings set the
 ## tessellation so the same rock can be built at two LOD tiers (coarse far,
 ## fine near) — the jitter is hashed by direction so both tiers share silhouette.
-func _make_rock_mesh(seed_v: int, lumpiness: float, segs: int = 7, rings: int = 4) -> ArrayMesh:
+static func _make_rock_mesh(seed_v: int, lumpiness: float, segs: int = 7, rings: int = 4) -> ArrayMesh:
 	var sphere := SphereMesh.new()
 	sphere.radius = 0.5
 	sphere.height = 1.0
