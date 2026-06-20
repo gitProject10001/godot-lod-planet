@@ -19,7 +19,7 @@ const VIGNETTE := preload("res://shaders/vignette.gdshader")
 const DEFAULT_CONFIG := "res://data/default_planet.tres"
 const SUN_DISTANCE := 1400000.0   # the star is a real body, ~1.4 Mm away
 const SUN_RADIUS := 105000.0      # ~4.3° disc from the planet
-const FOG_BASE := 0.00025         # aerial-perspective haze density at sea level
+const FOG_MAX := 0.55             # max aerial-perspective haze at the far distance (sea level)
 
 ## Edit this in the Inspector (or leave null to load default_planet.tres) to
 ## drive the whole planet from a saved asset.
@@ -168,11 +168,13 @@ func _process(dt: float) -> void:
 	if sun_body != null and planet != null:
 		sun_body.global_position = planet.global_position + sd * SUN_DISTANCE
 
-	# Aerial-perspective haze tied to air density: thick at the surface, fading
-	# with altitude to ZERO in space (and hazing inside the gas giant).
+	# Aerial-perspective haze tied to air density: present at the surface, fading
+	# with altitude to ZERO in space (and hazing inside the gas giant). In DEPTH
+	# mode fog_density is the max-opacity scale, so this caps how thick the far
+	# distance can get; the near field stays crisp via fog_depth_begin.
 	if env_ref != null and ship != null and ship.planet != null:
 		var air := ship.planet.air_density_at(ship.global_position)
-		env_ref.fog_density = FOG_BASE * clampf(air, 0.0, 1.0)
+		env_ref.fog_density = FOG_MAX * clampf(air, 0.0, 1.0)
 
 	_update_relativity(ship.warp_beta if ship != null else 0.0)
 
@@ -410,12 +412,18 @@ func _setup_environment() -> void:
 	env.glow_strength = 1.0
 	env.glow_hdr_threshold = 1.05
 	env.glow_bloom = 0.04
-	# Aerial-perspective haze: distant surface fades into the sky colour for
-	# depth. Density is driven by air density each frame (_process) → thick at
-	# the surface, zero in space. The sky dome itself stays clear.
+	# Aerial-perspective haze: ONLY the distant surface fades into the sky colour
+	# for depth — the near field stays crisp. DEPTH mode (not exponential, which
+	# accumulates from the camera and washes the foreground): no haze within
+	# fog_depth_begin, ramping toward the far distance. The max opacity is driven
+	# by air density each frame (_process) → present at the surface, zero in
+	# space. The sky dome itself stays clear (fog_sky_affect 0).
 	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.0
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_depth_begin = 1800.0   # crisp within ~1.8 km — nothing near the camera is hazed
+	env.fog_depth_end = 14000.0    # ramps in only past that, full by ~14 km
+	env.fog_depth_curve = 2.0      # quadratic: stays light through mid-distance, concentrates far
+	env.fog_density = 0.0          # max-opacity scale (0..1), air-gated in _process
 	env.fog_aerial_perspective = 0.6
 	env.fog_sky_affect = 0.0
 	env.fog_light_color = Color(0.62, 0.72, 0.86)
