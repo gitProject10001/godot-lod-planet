@@ -356,12 +356,12 @@ func _setup_sun() -> void:
 	sun.directional_shadow_max_distance = 6000.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = true
-	# CRITICAL for rock shadows: Godot's DEFAULT shadow_normal_bias is 2.0, which
-	# offsets the shadow lookup so far along the surface normal that small rocks'
-	# contact shadows peter-pan away entirely (the shadow lab proved their raw
-	# attenuation was eroded to faint grey at 2.0, solid black at ~0.3). 0.55 is
-	# low enough to keep them, high enough to avoid acne on the bumpy terrain.
-	sun.shadow_normal_bias = 0.55
+	# Shadow bias: Godot's DEFAULT normal_bias 2.0 both eroded small rock shadows
+	# AND peter-panned every shadow off its contact point (a lit gap between an
+	# object and its shadow — the shadow lab made it obvious). Low bias connects
+	# the shadow at the contact; the 8192 atlas keeps acne off the bumpy terrain.
+	sun.shadow_normal_bias = 0.1
+	sun.shadow_bias = 0.03
 	# Tight angular size: a soft 0.3 deg sun spread the penumbra so wide that
 	# small rocks never formed a dark umbra. 0.05 keeps a crisp, dark contact shadow.
 	sun.light_angular_distance = 0.05

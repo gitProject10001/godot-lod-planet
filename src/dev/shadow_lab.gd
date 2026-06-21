@@ -47,7 +47,8 @@ var elevation := 24.0
 var soft := 0.05                # light_angular_distance (deg) — matches the game
 var max_dist := 6000.0
 var split4 := true
-var nbias := 0.55               # matches the game (Godot's 2.0 default washes rocks)
+var nbias := 0.1                # low so the shadow CONNECTS at the contact (no peter-pan)
+var dbias := 0.03               # depth bias, also low
 var opacity := 1.0
 var ambient := 0.18
 var ground_mode := 0            # 0 standard, 1 real terrain shader, 2 shadow-debug
@@ -249,6 +250,7 @@ func _apply_shadow() -> void:
 	sun.directional_shadow_blend_splits = split4
 	sun.light_angular_distance = soft
 	sun.shadow_normal_bias = nbias
+	sun.shadow_bias = dbias
 	sun.shadow_opacity = opacity
 	sun.visible = true
 	env.ambient_light_energy = ambient
