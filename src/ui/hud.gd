@@ -67,6 +67,11 @@ func _draw() -> void:
 	var c := sz * 0.5
 	var cam := get_viewport().get_camera_3d()
 
+	# Framerate readout (top-right) so the perf cost of quality settings is visible.
+	var fps := Engine.get_frames_per_second()
+	var fcol := COL_OK if fps >= 55 else (Color(1.0, 0.78, 0.2) if fps >= 30 else Color(1.0, 0.3, 0.2))
+	_text(Vector2(sz.x - 240.0, 16.0), "FPS %d" % int(fps), 16, fcol)
+
 	if pilot_node != null:
 		# On foot: dot reticle + context hint, keep centre messages.
 		draw_circle(c, 2.0, COL_MAIN)

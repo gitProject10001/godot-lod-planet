@@ -44,11 +44,11 @@ var shots := false
 # --- live-tunable shadow state ---
 var azimuth := 35.0
 var elevation := 24.0
-var soft := 0.05                # light_angular_distance (deg) — matches the game
-var max_dist := 6000.0
+var soft := 0.0                 # light_angular_distance (deg) — game is hard; crank up to study (TAA)
+var max_dist := 2000.0          # tight = high near resolution (matches the game)
 var split4 := true
-var nbias := 0.1                # low so the shadow CONNECTS at the contact (no peter-pan)
-var dbias := 0.03               # depth bias, also low
+var nbias := 0.1                # low: attaches at the contact; the 16384 atlas keeps it acne-free
+var dbias := 0.02               # depth bias
 var opacity := 1.0
 var ambient := 0.18
 var ground_mode := 0            # 0 standard, 1 real terrain shader, 2 shadow-debug

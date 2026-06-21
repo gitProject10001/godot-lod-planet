@@ -350,21 +350,23 @@ func _setup_sun() -> void:
 	sun.light_energy = 1.55   # brighter direct sun so cast shadows read with contrast
 	sun.light_color = Color(1.0, 0.965, 0.92)
 	sun.shadow_enabled = true
-	# Range covers the visible terrain so distant mountains self-shadow (was
-	# 2600 → near hills lit that should be in shadow); 4 splits + a big atlas
-	# (8192, project.godot) keep the near cascade sharp enough for rock shadows.
-	sun.directional_shadow_max_distance = 6000.0
+	# Shadow RESOLUTION is the real lever for the acne-vs-peter-pan fight. A big
+	# 16384 atlas (project.godot) packed onto a tight 2000 m range gives tiny
+	# texels near the camera, so a LOW bias attaches the shadow at the contact
+	# (gap ~ bias x texel -> millimetres) WITHOUT acne (fine depth precision).
+	# Costs GPU (4x the 8192 fill) — the HUD FPS readout shows it.
+	sun.directional_shadow_max_distance = 2000.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.directional_shadow_blend_splits = true
-	# Shadow bias: Godot's DEFAULT normal_bias 2.0 both eroded small rock shadows
-	# AND peter-panned every shadow off its contact point (a lit gap between an
-	# object and its shadow — the shadow lab made it obvious). Low bias connects
-	# the shadow at the contact; the 8192 atlas keeps acne off the bumpy terrain.
+	# Low bias so the shadow CONNECTS at the contact; the high resolution keeps
+	# it acne-free. (2.0 erased small shadows; 0.3 detached them; 0.1 + this
+	# resolution attaches them cleanly.)
 	sun.shadow_normal_bias = 0.1
-	sun.shadow_bias = 0.03
-	# Tight angular size: a soft 0.3 deg sun spread the penumbra so wide that
-	# small rocks never formed a dark umbra. 0.05 keeps a crisp, dark contact shadow.
-	sun.light_angular_distance = 0.05
+	sun.shadow_bias = 0.02
+	# Hard shadows (no penumbra): a soft sun without TAA shimmers/dithers in
+	# motion. 0 = crisp, temporally stable. (The shadow lab uses TAA so it can
+	# still show soft shadows for study.)
+	sun.light_angular_distance = 0.0
 	add_child(sun)
 	# Mid-morning light over the spawn coast.
 	var east := _spawn_dir.cross(Vector3.UP).normalized()
