@@ -704,6 +704,28 @@ func _make_scatter_assets() -> void:
 		if st.mesh_far != null:
 			_scatter_meshes_far[st.kind] = st.mesh_far
 
+	# Procedural rock-surface detail (normal + raw height for roughness/AO),
+	# object-space triplanar in rock.gdshader so rock/boulder faces get real
+	# relief and varied roughness instead of a smooth jittered blob.
+	var rock_dn := NoiseTexture2D.new()
+	rock_dn.width = 512
+	rock_dn.height = 512
+	rock_dn.seamless = true
+	rock_dn.as_normal_map = true
+	rock_dn.bump_strength = 8.0
+	var rock_nn := FastNoiseLite.new()
+	rock_nn.seed = cfg.terrain_seed + 411
+	rock_nn.noise_type = FastNoiseLite.TYPE_SIMPLEX
+	rock_nn.fractal_type = FastNoiseLite.FRACTAL_FBM
+	rock_nn.fractal_octaves = 4
+	rock_nn.frequency = 0.06
+	rock_dn.noise = rock_nn
+	var rock_h := NoiseTexture2D.new()
+	rock_h.width = 512
+	rock_h.height = 512
+	rock_h.seamless = true
+	rock_h.noise = rock_nn
+
 	# One material per type. The fade band is derived from the carry (far_depth)
 	# chunk's spawn distance — the distance at which that chunk first appears as
 	# the terrain subdivides: spawn = 2 · split_factor · chunk_size. Fading fully
@@ -717,6 +739,9 @@ func _make_scatter_assets() -> void:
 		mat.shader = GRASS_SHADER if st.kind == ScatterType.Kind.GRASS else ROCK_SHADER
 		mat.set_shader_parameter("fade_near", spawn * 0.40)
 		mat.set_shader_parameter("fade_far", spawn * 0.70)
+		if st.kind != ScatterType.Kind.GRASS:
+			mat.set_shader_parameter("rock_detail", rock_dn)
+			mat.set_shader_parameter("rock_height", rock_h)
 		_scatter_mats[st.kind] = mat
 
 

@@ -32,6 +32,15 @@ uniform sampler2D detail_normal2 : hint_normal, repeat_enable, filter_linear_mip
 uniform sampler2D detail_albedo : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_albedo2 : repeat_enable, filter_linear_mipmap;
 
+// Parallax-occlusion mapping of the coarse detail (detail_albedo = height field):
+// gives the metre-scale relief real self-occluding depth up close. Near-gated +
+// step-limited for perf; tunable from Planet/the terrain lab.
+uniform bool pom_on = true;
+uniform float pom_depth = 0.07;     // relief depth, in coarse-triplanar units (~6.5 m)
+uniform float pom_dist = 55.0;      // POM only within this many metres
+uniform int pom_steps = 12;
+uniform float spec_strength = 0.6;  // sun specular on wet rock / streams / snow (Lambert before)
+
 // Baked droplet-erosion data (R=flow, G=deposit, B=erosion, A=edge mask),
 // mapped with the same exponential map the baker and height function use.
 uniform bool erosion_on = false;
@@ -71,6 +80,48 @@ vec2 tri_n(sampler2D t, vec3 p, vec3 w) {
 	return (texture(t, p.zy).rg * 2.0 - 1.0) * w.x
 		+ (texture(t, p.xz).rg * 2.0 - 1.0) * w.y
 		+ (texture(t, p.xy).rg * 2.0 - 1.0) * w.z;
+}
+
+// Dominant-axis parallax-occlusion offset for the coarse detail. Raymarches the
+// height field (detail_albedo.r) along the view ray on whichever triplanar plane
+// faces most squarely, and returns the coarse position p shifted so crevices
+// recede / bumps protrude with self-occlusion. vd = view dir TOWARD the camera in
+// the same (planet-local) space as p.
+vec3 pom(vec3 p, vec3 wn, vec3 vd, float depth, int steps) {
+	vec3 an = abs(wn);
+	vec2 uv;
+	vec2 vd2;     // in-plane view dir
+	float vo;     // out-of-plane component (toward camera)
+	int axis;
+	if (an.y >= an.x && an.y >= an.z) { uv = p.xz; vd2 = vd.xz; vo = vd.y; axis = 1; }
+	else if (an.x >= an.z)            { uv = p.zy; vd2 = vd.zy; vo = vd.x; axis = 0; }
+	else                              { uv = p.xy; vd2 = vd.xy; vo = vd.z; axis = 2; }
+	// Total UV shift from ray-height 1 -> 0 (offset opposite the in-plane view).
+	// Clamp the out-of-plane term firmly so grazing views don't over-shoot into
+	// dark crevices (the classic POM smear); also taper depth toward grazing.
+	float graze = clamp(abs(vo), 0.0, 1.0);
+	vec2 shift = -(vd2 / max(graze, 0.45)) * depth * smoothstep(0.12, 0.5, graze);
+	float nstep = 1.0 / float(steps);
+	float rh = 1.0;
+	vec2 cuv = uv;
+	float hmap = texture(detail_albedo, cuv).r;
+	for (int i = 0; i < steps; i++) {
+		if (rh <= hmap) {
+			break;
+		}
+		cuv += shift * nstep;
+		rh -= nstep;
+		hmap = texture(detail_albedo, cuv).r;
+	}
+	// One binary refine between the last two samples.
+	vec2 puv = cuv - shift * nstep;
+	float ah = hmap - rh;
+	float bh = texture(detail_albedo, puv).r - (rh + nstep);
+	cuv = mix(cuv, puv, clamp(ah / (ah - bh + 1e-5), 0.0, 1.0));
+	vec2 d = cuv - uv;
+	if (axis == 1) { return vec3(p.x + d.x, p.y, p.z + d.y); }
+	if (axis == 0) { return vec3(p.x, p.y + d.y, p.z + d.x); }
+	return vec3(p.x + d.x, p.y + d.y, p.z);
 }
 
 uniform vec3 col_grass : source_color = vec3(0.207, 0.366, 0.166);
@@ -197,9 +248,20 @@ void fragment() {
 	vec3 p2 = v_lpos / 0.9;
 	float d2s = exp(-vdist / 120.0);
 
+	// Parallax-occlusion: shift the coarse detail sample so the height field
+	// self-occludes up close (real relief, not just a flat normal map). Near-gated
+	// + faded with distance so it costs nothing past pom_dist.
+	vec3 pp_d = pp;
+	if (pom_on && vdist < pom_dist && dstr > 0.004) {
+		float pf = clamp(1.0 - vdist / pom_dist, 0.0, 1.0);
+		vec3 vd = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+		pp_d = pom(pp, wn, vd, pom_depth * pf, pom_steps);
+	}
+
+	float cavity = 1.0;   // crevice ambient-occlusion from the detail height
 	if (dstr > 0.004) {
 		float fade = clamp(dstr / 0.55, 0.0, 1.0);
-		float g = tri_r(detail_albedo, pp, aw) - 0.5;          // coarse grain
+		float g = tri_r(detail_albedo, pp_d, aw) - 0.5;        // coarse grain (parallaxed)
 		if (d2s > 0.02) {
 			g += (tri_r(detail_albedo2, p2, aw) - 0.5) * d2s * 0.7;
 		}
@@ -211,13 +273,15 @@ void fragment() {
 		}
 		col *= 1.0 + g * amt;
 		rough = clamp(rough - g * 0.20 * fade, 0.0, 1.0);
+		// Cavity AO: pits read as occluded (less ambient), raised areas full.
+		cavity = clamp(0.72 + g * 1.1 * fade, 0.45, 1.0);
 	}
 
 	ALBEDO = col * (0.85 + 0.30 * macro);
 	ROUGHNESS = rough;
 
 	if (dstr > 0.004) {
-		vec2 pert = tri_n(detail_normal, pp, aw);
+		vec2 pert = tri_n(detail_normal, pp_d, aw);
 		if (d2s > 0.02) {
 			pert += tri_n(detail_normal2, p2, aw) * d2s * 0.8;
 		}
@@ -228,12 +292,17 @@ void fragment() {
 		NORMAL = normalize(mat3(VIEW_MATRIX) * n2);
 	}
 
-	// Hemispheric ambient: sky-bounce on the day side, faint starlight at night.
-	// Kept low on the day side so shadows (sun + rock + cloud) read with real
-	// contrast instead of being filled flat — they were washed out before.
+	// Ambient as cheap "fake GI" (engine GI can't reach this ambient_light_disabled
+	// surface): a sky-dome term, faintly sun-tinted toward the sun; a warm ground
+	// bounce filling shaded slopes; and the cavity AO darkening crevices. Kept low
+	// on the day side so the sun + rock + cloud shadows still read with contrast.
 	float day = smoothstep(-0.12, 0.18, dot(dir, sun_dir));
-	vec3 amb = mix(vec3(0.004, 0.005, 0.010), vec3(0.036, 0.047, 0.062), day);
-	EMISSION = ALBEDO * amb * (0.55 + 0.45 * clamp(dot(n, dir), 0.0, 1.0));
+	float upf = clamp(dot(n, dir), 0.0, 1.0);                  // 1 = faces sky, 0 = vertical
+	float sunward = clamp(dot(dir, sun_dir), 0.0, 1.0);
+	vec3 sky_amb = mix(vec3(0.030, 0.040, 0.058), vec3(0.058, 0.052, 0.044), sunward * 0.6);
+	vec3 amb = mix(vec3(0.004, 0.005, 0.010), sky_amb, day);
+	vec3 bounce = vec3(0.020, 0.016, 0.010) * day * (1.0 - upf);  // warm up-from-ground fill
+	EMISSION = ALBEDO * (amb * (0.45 + 0.55 * upf) + bounce) * cavity;
 }
 
 void light() {
@@ -252,4 +321,14 @@ void light() {
 	// No /PI: Godot's punctual lights fold it into energy semantics, and the
 	// atmosphere inscatter is balanced against engine-convention brightness.
 	DIFFUSE_LIGHT += ALBEDO * LIGHT_COLOR * warm * ndl * ATTENUATION * geo * csh;
+	// Roughness-driven specular + Fresnel so wet rock / streams / snow catch the
+	// sun (terrain was pure Lambert). Near-zero on dry rough ground (ROUGHNESS
+	// ~0.9), strongest where ROUGHNESS is low (wet/ice/water lines).
+	float ndv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	vec3 hv = normalize(LIGHT + VIEW);
+	float ndh = clamp(dot(NORMAL, hv), 0.0, 1.0);
+	float shin = mix(8.0, 220.0, (1.0 - ROUGHNESS) * (1.0 - ROUGHNESS));
+	float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+	float spec = pow(ndh, shin) * fres * (1.0 - ROUGHNESS) * ndl * ATTENUATION * geo * csh;
+	SPECULAR_LIGHT += LIGHT_COLOR * warm * spec * spec_strength;
 }
