@@ -87,6 +87,11 @@ func _ready() -> void:
 	cam.far = 80000.0
 	add_child(cam)
 	cam.current = true
+	# Godot's soft shadows (light_angular_distance > 0) sample stochastically and
+	# stipple/dither without temporal accumulation; TAA resolves them to smooth
+	# penumbrae so you can actually study softness here. (The game keeps shadows
+	# near-hard, ~0.05 deg, so it stays crisp without needing TAA.)
+	get_viewport().use_taa = true
 
 	_build_ground()
 	_build_casters()
@@ -289,7 +294,7 @@ func _do_shots() -> void:
 		for el in [12.0, 30.0]:
 			elevation = el
 			_apply_shadow()
-			for _k in range(8):
+			for _k in range(28):     # let TAA converge before the grab
 				await get_tree().process_frame
 			await RenderingServer.frame_post_draw
 			var img := get_viewport().get_texture().get_image()
