@@ -41,6 +41,17 @@ uniform float pom_dist = 75.0;      // POM only within this many metres
 uniform int pom_steps = 12;
 uniform float spec_strength = 0.6;  // sun specular on wet rock / streams / snow (Lambert before)
 
+// Global relief normal map (baked from the height function -> terrain_normal.res,
+// equirectangular, sampled by DIRECTION) so the coarse DISTANT LOD mesh shades with
+// real ridges/relief instead of flat. Off until Planet.build_terrain_material loads
+// the bake. Plain data texture (NOT source_color / hint_normal — unpacked manually).
+uniform bool global_normal_on = false;
+uniform sampler2D global_normal : filter_linear_mipmap, repeat_enable;
+uniform float gnorm_near = 800.0;   // start blending mesh->baked normal at this distance
+uniform float gnorm_far = 3000.0;   // fully baked beyond this (mesh ~28 m here, bake 9 m)
+uniform float gnorm_strength = 1.6; // exaggerate GENTLE distant relief (aerial haze flattens
+                                    // shading contrast); tapered to 1.0 on steep slopes
+
 // Baked droplet-erosion data (R=flow, G=deposit, B=erosion, A=edge mask),
 // mapped with the same exponential map the baker and height function use.
 uniform bool erosion_on = false;
@@ -243,6 +254,20 @@ void fragment() {
 	float vdist = length(VERTEX);
 	float dstr = 0.55 * exp(-vdist / 1700.0);   // metre-scale detail persists farther
 	vec3 wn = normalize(v_lnormal);
+	// Distant relief: blend the (coarse-at-distance) mesh normal toward the baked
+	// global relief normal, sampled by direction (equirect uv), so far terrain shows
+	// real ridges instead of flat. blend=0 near keeps the fine mesh; ramps in with
+	// distance (matched to where the mesh drops below the bake's ~9 m texel).
+	if (global_normal_on) {
+		vec2 guv = vec2(atan(dir.z, dir.x) / (2.0 * PI) + 0.5,
+			asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5);
+		guv.y = clamp(guv.y, 0.001, 0.999);   // don't sample across the pole row
+		vec3 bn = normalize(texture(global_normal, guv).rgb * 2.0 - 1.0);
+		vec3 btilt = bn - dir * dot(bn, dir);            // relief tilt off local-up
+		float ts = mix(gnorm_strength, 1.0, smoothstep(0.30, 0.65, length(btilt)));
+		bn = normalize(dir + btilt * ts);                // boost gentle relief, keep steep sane
+		wn = normalize(mix(wn, bn, smoothstep(gnorm_near, gnorm_far, vdist)));
+	}
 	vec3 aw = tri_w(wn);
 	vec3 pp = v_lpos / 6.5;
 	vec3 p2 = v_lpos / 0.9;
@@ -280,6 +305,10 @@ void fragment() {
 	ALBEDO = col * (0.85 + 0.30 * macro);
 	ROUGHNESS = rough;
 
+	// Always set NORMAL from wn (which carries the baked relief at distance); add the
+	// metre-scale detail perturbation only near (dstr). Before, NORMAL was set ONLY
+	// near, so distant terrain fell back to the flat coarse mesh normal.
+	vec3 n_final = wn;
 	if (dstr > 0.004) {
 		vec2 pert = tri_n(detail_normal, pp_d, aw);
 		if (d2s > 0.02) {
@@ -288,9 +317,9 @@ void fragment() {
 		vec3 up_ref = abs(wn.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 		vec3 tgt = normalize(cross(wn, up_ref));
 		vec3 btg = cross(wn, tgt);
-		vec3 n2 = normalize(wn + (tgt * pert.x + btg * pert.y) * dstr);
-		NORMAL = normalize(mat3(VIEW_MATRIX) * n2);
+		n_final = normalize(wn + (tgt * pert.x + btg * pert.y) * dstr);
 	}
+	NORMAL = normalize(mat3(VIEW_MATRIX) * n_final);
 
 	// Ambient as cheap "fake GI" (engine GI can't reach this ambient_light_disabled
 	// surface): a sky-dome term, faintly sun-tinted toward the sun; a warm ground

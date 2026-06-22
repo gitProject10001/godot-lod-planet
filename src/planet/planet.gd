@@ -409,6 +409,13 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 		terrain_material.set_shader_parameter("e_t1_2", p2.t1)
 		terrain_material.set_shader_parameter("e_t2_2", p2.t2)
 		terrain_material.set_shader_parameter("e_extent2", p2.extent_m)
+	# Global relief normal map (baked from the height function via
+	# tools/bake_terrain_normal.gd): shades the coarse DISTANT LOD mesh with real
+	# ridges instead of flat. Off (graceful) until the .res is baked + committed.
+	var gn_path := "res://data/terrain_normal.res"
+	if not cfg.rocky_world and ResourceLoader.exists(gn_path):
+		terrain_material.set_shader_parameter("global_normal", ResourceLoader.load(gn_path))
+		terrain_material.set_shader_parameter("global_normal_on", true)
 	return terrain_material
 
 
