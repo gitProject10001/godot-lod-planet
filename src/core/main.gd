@@ -280,6 +280,7 @@ func _try_init_vr() -> void:
 	# MSAA, slight render-scale headroom.
 	env_ref.ssao_enabled = false
 	planet.cfg.max_lod_depth = 9
+	planet.cfg.split_factor = 2.6      # keep the flat LOD push-out (3.4) off the VR budget
 	planet.scatter_density_scale = 0.4
 	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	get_viewport().scaling_3d_scale = 0.9

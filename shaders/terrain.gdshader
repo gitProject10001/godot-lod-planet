@@ -37,7 +37,7 @@ uniform sampler2D detail_albedo2 : repeat_enable, filter_linear_mipmap;
 // step-limited for perf; tunable from Planet/the terrain lab.
 uniform bool pom_on = true;
 uniform float pom_depth = 0.07;     // relief depth, in coarse-triplanar units (~6.5 m)
-uniform float pom_dist = 55.0;      // POM only within this many metres
+uniform float pom_dist = 75.0;      // POM only within this many metres
 uniform int pom_steps = 12;
 uniform float spec_strength = 0.6;  // sun specular on wet rock / streams / snow (Lambert before)
 
@@ -241,12 +241,12 @@ void fragment() {
 	// albedo grain and the normal relief share one projection + the same noise,
 	// so colour mottling lines up with the bumps (raised = lighter, pits darker).
 	float vdist = length(VERTEX);
-	float dstr = 0.55 * exp(-vdist / 1100.0);
+	float dstr = 0.55 * exp(-vdist / 1700.0);   // metre-scale detail persists farther
 	vec3 wn = normalize(v_lnormal);
 	vec3 aw = tri_w(wn);
 	vec3 pp = v_lpos / 6.5;
 	vec3 p2 = v_lpos / 0.9;
-	float d2s = exp(-vdist / 120.0);
+	float d2s = exp(-vdist / 200.0);            // fine sub-metre detail persists farther
 
 	// Parallax-occlusion: shift the coarse detail sample so the height field
 	// self-occludes up close (real relief, not just a flat normal map). Near-gated

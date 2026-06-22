@@ -53,7 +53,9 @@ extends Resource
 @export var max_lod_depth: int = 10           # quadtree depth below each cube face
                                               # depth 10 -> ~0.29 m vertex spacing
                                               # for on-foot ground quality
-@export var split_factor: float = 2.6         # split when camera < size * factor
+@export var split_factor: float = 3.4         # split when camera < size * factor
+                                              # (higher = finer mesh held farther +
+                                              # scatter draws farther; FPS-headroom dial)
 @export var max_parallel_builds: int = 6
 
 @export_group("Gravity")
