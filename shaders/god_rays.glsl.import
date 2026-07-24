@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dlaa8rmxif4ap"
+path="res://.godot/imported/god_rays.glsl-a0f23ff8fb845a6d8988b7aef679f594.res"
+
+[deps]
+
+source_file="res://shaders/god_rays.glsl"
+dest_files=["res://.godot/imported/god_rays.glsl-a0f23ff8fb845a6d8988b7aef679f594.res"]
+
+[params]
+

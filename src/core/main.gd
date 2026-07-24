@@ -43,6 +43,7 @@ var capital_ship: Node3D = null
 var moon: Planet = null
 var gas_giant: Planet = null
 var sun_body: MeshInstance3D = null
+var _god_rays: GodRaysEffect = null   # screen-space crepuscular rays (compositor)
 
 var _spawn_dir := Vector3.UP
 var _sun_rotates := true
@@ -171,6 +172,7 @@ func _process(dt: float) -> void:
 	var acam := get_viewport().get_camera_3d()
 	if acam != null:
 		RenderingServer.global_shader_parameter_set("cam_world", acam.global_position)
+		_update_god_rays(acam, sd)
 	# Keep the star body parked far out along the light direction (tracks
 	# the day cycle and the floating origin via planet.global_position).
 	if sun_body != null and planet != null:
@@ -216,6 +218,25 @@ func _update_relativity(p_beta: float) -> void:
 	if _rel_rect != null:
 		# Post off entirely in normal flight (and via --disable=relpost).
 		_rel_rect.visible = beta > 0.001 and not DevProbe.is_disabled("relpost")
+
+
+## Feed the god-rays compositor the sun's screen position and whether it faces
+## the camera. We project the ACTUAL star body position (planet-relative, like
+## _make_sun_body) rather than the sun direction from the camera — the camera
+## sits a whole planet-radius off the planet centre, so a direction-only
+## projection would parallax-shift the glow off the real sun disc (a "second
+## sun"). When the sun is behind the camera dir_sign goes negative → shader off.
+func _update_god_rays(cam3d: Camera3D, sd: Vector3) -> void:
+	if _god_rays == null or planet == null:
+		return
+	var sun_world := planet.global_position + sd * SUN_DISTANCE
+	var to_sun := (sun_world - cam3d.global_position).normalized()
+	var fwd := -cam3d.global_transform.basis.z
+	_god_rays.dir_sign = fwd.dot(to_sun)
+	if _god_rays.dir_sign > 0.0 and not cam3d.is_position_behind(sun_world):
+		var vs := get_viewport().get_visible_rect().size
+		if vs.x > 0.0 and vs.y > 0.0:
+			_god_rays.sun_uv = cam3d.unproject_position(sun_world) / vs
 
 
 func _input(event: InputEvent) -> void:
@@ -461,9 +482,23 @@ func _setup_environment() -> void:
 	env.adjustment_saturation = 0.85
 	var we := WorldEnvironment.new()
 	we.environment = env
+	_setup_god_rays(we)
 	add_child(we)
 	env_ref = env
 	_setup_vignette()
+
+
+## Screen-space crepuscular rays. A single compute CompositorEffect radial-blurs
+## the depth buffer toward the sun, so light streams AROUND the hard-surface
+## occluders the volumetric cloud shader can't see: ring asteroids, the moon,
+## mountains, boulders and the capital ship. Fed each frame by _update_god_rays().
+func _setup_god_rays(we: WorldEnvironment) -> void:
+	if DevProbe.is_disabled("godrays"):
+		return
+	_god_rays = GodRaysEffect.new()
+	var comp := Compositor.new()
+	comp.compositor_effects = [_god_rays]
+	we.compositor = comp
 
 
 ## Always-on subtle vignette (CanvasLayer under the HUD; invisible in XR).
