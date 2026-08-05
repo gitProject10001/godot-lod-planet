@@ -33,7 +33,7 @@ const MARE_OUT := "res://data/moon2_mare.res"
 ## it drives the SILHOUETTE — inflating it is what makes a moon read as a lumpy
 ## potato. Crater depth is boosted separately by `detail_gain` below.
 ## Scale `PlanetConfig.regolith_height_tone` with this (≈ amp / 2).
-var amp := 46.0
+var amp := 23.0
 
 ## Crater accentuation. The map is split into two bands with a heavy blur:
 ## LOW = basins/maria (silhouette), HIGH = crater rims, bowls and ridges. Only
@@ -152,10 +152,11 @@ func _init() -> void:
 		mimg.save_png(ProjectSettings.globalize_path("res://dev_shots/moon2_mare.png"))
 		print("[moon2] mare map -> dev_shots/moon2_mare.png")
 
-	# Light "gardening" blur (like the crater bake): kills 1-texel needles the
-	# boost would otherwise sharpen, while crater-scale (3+ texel) relief keeps
-	# its gain.
-	field = _blurred(field, 1)
+	# "Gardening" blur (like the crater bake): kills 1-texel needles the boost
+	# would otherwise sharpen. Raised to 3 passes (~15 m low-pass) to round crater
+	# rims and soften the surface — craters span several texels so they keep their
+	# shape, they just stop reading as hard-edged pits.
+	field = _blurred(field, 3)
 	var lo2 := field[0]
 	var hi2 := field[0]
 	for v in field:

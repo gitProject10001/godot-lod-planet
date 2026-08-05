@@ -397,6 +397,22 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	da2.noise = dnn2
 	terrain_material.set_shader_parameter("detail_albedo2", da2)
 
+	# Photographic surface detail (a real regolith close-up) replaces the
+	# procedural grain on bodies that specify it. The SAME pair feeds both detail
+	# scales — the shader reads them at ~6.5 m and ~0.9 m, so one texture covers
+	# both ranges — and `detail_notile` turns on the anti-tiling warp/blend,
+	# without which a photo shows an obvious repeating lattice.
+	if not cfg.detail_tex_path.is_empty() and ResourceLoader.exists(cfg.detail_tex_path):
+		var dtex := ResourceLoader.load(cfg.detail_tex_path)
+		terrain_material.set_shader_parameter("detail_albedo", dtex)
+		terrain_material.set_shader_parameter("detail_albedo2", dtex)
+		terrain_material.set_shader_parameter("detail_notile", true)
+		if not cfg.detail_normal_tex_path.is_empty() \
+				and ResourceLoader.exists(cfg.detail_normal_tex_path):
+			var ntex := ResourceLoader.load(cfg.detail_normal_tex_path)
+			terrain_material.set_shader_parameter("detail_normal", ntex)
+			terrain_material.set_shader_parameter("detail_normal2", ntex)
+
 	# Baked hydraulic-erosion layer -> shader maps (if the bake exists).
 	if gen.patches.size() > 0:
 		var p1: ErosionPatch = gen.patches[0]

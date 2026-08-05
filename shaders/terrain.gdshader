@@ -112,6 +112,33 @@ vec2 tri_n(sampler2D t, vec3 p, vec3 w) {
 		+ (texture(t, p.xy).rg * 2.0 - 1.0) * w.z;
 }
 
+// ---- Anti-tiling reads (for PHOTO detail textures).
+// Procedural noise tiles invisibly, but a photographic texture repeats in an
+// obvious grid. Two defences, both driven by low-frequency noise so nothing
+// lines up: (1) DOMAIN WARP smears the lattice so tile seams stop being
+// straight, (2) a second read at an INCOMMENSURATE scale + offset is blended in
+// by that same noise, so the visible pattern period becomes the (very long)
+// beat of the two scales rather than one tile.
+uniform bool detail_notile = false;
+uniform float notile_scale2 = 1.87;   // second read's scale (non-integer ratio)
+uniform float notile_warp = 0.35;     // domain-warp strength, in units of p
+
+vec3 notile_warp_p(vec3 p, float n) {
+	return p + vec3(n, n * 1.7 + 0.31, n * 2.3 + 0.77) * notile_warp;
+}
+float tri_r_nt(sampler2D t, vec3 p, vec3 w, float n, float m) {
+	vec3 pw = notile_warp_p(p, n);
+	float a = tri_r(t, pw, w);
+	float b = tri_r(t, pw * notile_scale2 + vec3(37.1, 11.7, 5.3), w);
+	return mix(a, b, m);
+}
+vec2 tri_n_nt(sampler2D t, vec3 p, vec3 w, float n, float m) {
+	vec3 pw = notile_warp_p(p, n);
+	vec2 a = tri_n(t, pw, w);
+	vec2 b = tri_n(t, pw * notile_scale2 + vec3(37.1, 11.7, 5.3), w);
+	return mix(a, b, m);
+}
+
 // Dominant-axis parallax-occlusion offset for the coarse detail. Raymarches the
 // height field (detail_albedo.r) along the view ray on whichever triplanar plane
 // faces most squarely, and returns the coarse position p shifted so crevices
@@ -308,6 +335,14 @@ void fragment() {
 	vec3 pp = v_lpos / 6.5;
 	vec3 p2 = v_lpos / 0.9;
 	float d2s = exp(-vdist / 200.0);            // fine sub-metre detail persists farther
+	// Low-frequency noise driving the anti-tiling warp + scale blend, so a photo
+	// detail texture never shows its lattice. Sampled well below the detail scale.
+	float nt_n = 0.0;
+	float nt_m = 0.5;
+	if (detail_notile) {
+		nt_n = texture(macro_noise, v_lpos * 0.011).r - 0.5;
+		nt_m = clamp(texture(macro_noise, v_lpos * 0.0032).r * 1.6 - 0.3, 0.0, 1.0);
+	}
 
 	// Parallax-occlusion: shift the coarse detail sample so the height field
 	// self-occludes up close (real relief, not just a flat normal map). Near-gated
@@ -322,9 +357,11 @@ void fragment() {
 	float cavity = 1.0;   // crevice ambient-occlusion from the detail height
 	if (dstr > 0.004) {
 		float fade = clamp(dstr / 0.55, 0.0, 1.0);
-		float g = tri_r(detail_albedo, pp_d, aw) - 0.5;        // coarse grain (parallaxed)
+		float g = (detail_notile ? tri_r_nt(detail_albedo, pp_d, aw, nt_n, nt_m)
+			: tri_r(detail_albedo, pp_d, aw)) - 0.5;           // coarse grain (parallaxed)
 		if (d2s > 0.02) {
-			g += (tri_r(detail_albedo2, p2, aw) - 0.5) * d2s * 0.7;
+			g += ((detail_notile ? tri_r_nt(detail_albedo2, p2, aw, nt_n, nt_m)
+				: tri_r(detail_albedo2, p2, aw)) - 0.5) * d2s * 0.7;
 		}
 		// Strong on bare rock, gentle on vegetation, near-off on snow; the moon's
 		// regolith gets a uniform fine speckle everywhere (not just slopes).
@@ -346,9 +383,11 @@ void fragment() {
 	// near, so distant terrain fell back to the flat coarse mesh normal.
 	vec3 n_final = wn;
 	if (dstr > 0.004) {
-		vec2 pert = tri_n(detail_normal, pp_d, aw);
+		vec2 pert = detail_notile ? tri_n_nt(detail_normal, pp_d, aw, nt_n, nt_m)
+			: tri_n(detail_normal, pp_d, aw);
 		if (d2s > 0.02) {
-			pert += tri_n(detail_normal2, p2, aw) * d2s * 0.8;
+			pert += (detail_notile ? tri_n_nt(detail_normal2, p2, aw, nt_n, nt_m)
+				: tri_n(detail_normal2, p2, aw)) * d2s * 0.8;
 		}
 		vec3 up_ref = abs(wn.y) < 0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
 		vec3 tgt = normalize(cross(wn, up_ref));

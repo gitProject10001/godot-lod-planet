@@ -38,6 +38,12 @@ extends Resource
 ## real Moon's very dark surface so a sunlit airless body stops clipping to white
 ## — overexposure flattens relief and washes out maria regardless of the terrain.
 @export var regolith_albedo: float = 1.0
+## Photographic surface detail (grain/height + matching normal, baked by
+## tools/bake_regolith_tex.gd). Empty = the procedural noise detail. When set,
+## the shader's anti-tiling path turns on, since a photo repeats visibly where
+## noise does not.
+@export var detail_tex_path: String = ""
+@export var detail_normal_tex_path: String = ""
 ## Tectonic relief: orogenic belts, ridged mountain ranges, rivers & lakes.
 ## Off for impact-dominated bodies (moons) so craters — not ranges — define
 ## the surface. The planet keeps this on.
@@ -135,6 +141,8 @@ static func make_moon2() -> PlanetConfig:
 	# makes height a poor basin/highland discriminator.
 	c.mare_map_path = "res://data/moon2_mare.res"
 	c.regolith_albedo = 0.42        # stop the sunlit face clipping to white
+	c.detail_tex_path = "res://data/moon2_regolith.res"
+	c.detail_normal_tex_path = "res://data/moon2_regolith_n.res"
 	return c
 
 
