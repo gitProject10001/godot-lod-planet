@@ -30,6 +30,14 @@ extends Resource
 ## half-span) when relief is realistically shallow, so tone tracks elevation
 ## instead of noise blotches out-shouting the craters.
 @export var regolith_height_tone: float = 0.0
+## Equirect map of the body's LOW-frequency (basin) relief, used for regolith
+## tone instead of vertex height. Needed when crater relief is exaggerated
+## enough to swamp the basin signal in the height itself. Empty = off.
+@export var mare_map_path: String = ""
+## Scales regolith albedo (1.0 = the original bright grey). Lower it toward the
+## real Moon's very dark surface so a sunlit airless body stops clipping to white
+## — overexposure flattens relief and washes out maria regardless of the terrain.
+@export var regolith_albedo: float = 1.0
 ## Tectonic relief: orogenic belts, ridged mountain ranges, rivers & lakes.
 ## Off for impact-dominated bodies (moons) so craters — not ranges — define
 ## the surface. The planet keeps this on.
@@ -123,7 +131,10 @@ static func make_moon2() -> PlanetConfig:
 	# generator's synthetic continental swell at relief_scale 0.2 (~40 m) would
 	# drown it, and the map's own basins already supply the large-scale shape.
 	c.relief_scale = 0.03
-	c.regolith_height_tone = 11.0   # ≈ the baked field's half-span
+	# Maria come from the baked BASIN band, not vertex height: the crater boost
+	# makes height a poor basin/highland discriminator.
+	c.mare_map_path = "res://data/moon2_mare.res"
+	c.regolith_albedo = 0.42        # stop the sunlit face clipping to white
 	return c
 
 

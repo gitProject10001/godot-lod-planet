@@ -19,15 +19,29 @@ extends SceneTree
 
 const SRC := "res://assets/moon2_height.png"
 const OUT := "res://data/moon2_field.res"
+const MARE_OUT := "res://data/moon2_mare.res"
 
-## Full black->white span in metres. REALISTIC by construction: the source is a
-## real lunar map whose texel is ~10.6 km on the real Moon but only ~11 m on this
-## 1800 m sphere — horizontal is compressed ~965x (1737.4 km / 1.8 km). Scaling
-## the vertical by that SAME factor reproduces real lunar SLOPES exactly: the
-## Moon's ~19.9 km relief span / 965 = ~21 m. That puts max relief at ~0.58% of
-## radius, matching the real Moon's ~0.57% (a moon's silhouette is essentially a
-## circle — craters read through SHADING at grazing light, not a lumpy outline).
-var amp := 21.0
+## Full black->white span in metres.
+##
+## REALISTIC BASELINE = 21 m, by construction: the source is a real lunar map
+## whose texel is ~10.6 km on the real Moon but only ~11 m on this 1800 m sphere
+## — horizontal is compressed ~965x (1737.4 km / 1.8 km). Scaling the vertical by
+## that SAME factor reproduces real lunar SLOPES exactly: the Moon's ~19.9 km
+## relief span / 965 = ~21 m (~0.58% of radius, vs the real Moon's ~0.57%).
+##
+## This is the LOW-FREQUENCY (basin / mare) scale. Kept near realistic because
+## it drives the SILHOUETTE — inflating it is what makes a moon read as a lumpy
+## potato. Crater depth is boosted separately by `detail_gain` below.
+## Scale `PlanetConfig.regolith_height_tone` with this (≈ amp / 2).
+var amp := 46.0
+
+## Crater accentuation. The map is split into two bands with a heavy blur:
+## LOW = basins/maria (silhouette), HIGH = crater rims, bowls and ridges. Only
+## the HIGH band is multiplied by this, so craters gain real depth and grazing
+## shadows while the body's outline stays near-circular. Raising `amp` instead
+## would inflate the basins too and bring the potato silhouette back.
+var detail_gain := 4.0
+var detail_cut := 24            # blur passes defining the low band (~4 texels)
 var want_shot := false
 
 var _w := 0
@@ -39,6 +53,8 @@ func _init() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--amp="):
 			amp = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--detail="):
+			detail_gain = float(arg.get_slice("=", 1))
 		elif arg == "--shot":
 			want_shot = true
 
@@ -90,10 +106,55 @@ func _init() -> void:
 		hi = maxf(hi, v)
 	print("[moon2] displacement range %.1f .. %.1f m" % [lo, hi])
 
-	# Light "gardening" blur (like the crater bake). At realistic amplitude a
-	# single-texel extreme is only ~10 m over an 11 m texel (~40 deg — real
-	# terrain), so ONE 3x3 pass is enough to take the hard edge off without
-	# smoothing away genuine small craters.
+	# Two-band split: accentuate CRATERS without inflating the silhouette.
+	# `low` (heavy blur) is the basin/mare shape that sets the outline; the
+	# residual is crater rims/bowls/ridges. Boosting only the residual deepens
+	# craters and lengthens their grazing shadows while the body stays round.
+	var t1 := Time.get_ticks_msec()
+	var low := _blurred(field, detail_cut)
+	for i in range(field.size()):
+		field[i] = low[i] + (field[i] - low[i]) * detail_gain
+	var blo := low[0]
+	var bhi := low[0]
+	for v in low:
+		blo = minf(blo, v)
+		bhi = maxf(bhi, v)
+	print("[moon2] detail boost x%.1f (low band %d passes) in %.1fs; basins %.1f..%.1f m"
+		% [detail_gain, detail_cut, (Time.get_ticks_msec() - t1) / 1000.0, blo, bhi])
+
+	# MARE MAP: the low band, normalised, saved as an equirect texture the
+	# terrain shader samples BY DIRECTION for regolith tone. Needed because once
+	# craters are boosted, total vertex height is dominated by crater relief and
+	# no longer says "basin vs highland" — so maria can't be derived from height.
+	# CONTRAST STRETCH, not a min/max normalise: heavy blurring bunches the low
+	# band around its mean, so scaling by the (outlier-driven) full range leaves
+	# everything near 0.5 = flat mid-grey with no visible maria. Spread it about
+	# the mean in units of its own standard deviation instead.
+	var mean := 0.0
+	for v in low:
+		mean += v
+	mean /= float(low.size())
+	var var_sum := 0.0
+	for v in low:
+		var_sum += (v - mean) * (v - mean)
+	var sd := sqrt(var_sum / float(low.size()))
+	print("[moon2] mare band mean %.1f m, sd %.1f m" % [mean, sd])
+	var mimg := Image.create(_w, _h, false, Image.FORMAT_R8)
+	var k := maxf(sd * 2.2, 0.001)          # +-2.2 sd spans the tone ramp
+	for y in range(_h):
+		for x in range(_w):
+			var t := clampf((low[y * _w + x] - mean) / k * 0.5 + 0.5, 0.0, 1.0)
+			mimg.set_pixel(x, y, Color(t, t, t))
+	var merr := ResourceSaver.save(ImageTexture.create_from_image(mimg), MARE_OUT)
+	print("[moon2] saved %s (err %d)" % [MARE_OUT, merr])
+	if want_shot:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://dev_shots"))
+		mimg.save_png(ProjectSettings.globalize_path("res://dev_shots/moon2_mare.png"))
+		print("[moon2] mare map -> dev_shots/moon2_mare.png")
+
+	# Light "gardening" blur (like the crater bake): kills 1-texel needles the
+	# boost would otherwise sharpen, while crater-scale (3+ texel) relief keeps
+	# its gain.
 	field = _blurred(field, 1)
 	var lo2 := field[0]
 	var hi2 := field[0]

@@ -343,6 +343,10 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	terrain_material.set_shader_parameter("macro_noise", macro)
 	terrain_material.set_shader_parameter("rock_world", cfg.rocky_world)
 	terrain_material.set_shader_parameter("regolith_height_tone", cfg.regolith_height_tone)
+	terrain_material.set_shader_parameter("regolith_albedo", cfg.regolith_albedo)
+	if not cfg.mare_map_path.is_empty() and ResourceLoader.exists(cfg.mare_map_path):
+		terrain_material.set_shader_parameter("mare_map", ResourceLoader.load(cfg.mare_map_path))
+		terrain_material.set_shader_parameter("mare_map_on", true)
 
 	# Metre-scale surface normal detail (rock striation / grass clumping).
 	var dn := NoiseTexture2D.new()

@@ -31,6 +31,18 @@ uniform bool rock_world = false;   // airless grey moon: no grass/snow/sand
 // that coupling the macro noise out-shouts the subtle relief and the surface
 // reads as random blotches instead of craters and maria.
 uniform float regolith_height_tone = 0.0;
+// Equirect map of the body's LOW-frequency (basin) relief, sampled by direction
+// for regolith tone. Once crater relief is exaggerated, vertex height is
+// dominated by craters and no longer distinguishes basin from highland, so the
+// maria have to come from this separate band. Takes precedence over the
+// height-driven path above when bound.
+uniform bool mare_map_on = false;
+uniform sampler2D mare_map : filter_linear, repeat_enable;
+// Scales regolith albedo. 1.0 = the original bright grey. The real Moon is very
+// DARK (highlands ~0.13, maria ~0.07 — darker than asphalt); at 1.0 a sunlit
+// airless body clips to pure white, which flattens relief and washes the maria
+// out no matter how good the height data is.
+uniform float regolith_albedo = 1.0;
 uniform sampler3D macro_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal2 : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -248,10 +260,18 @@ void fragment() {
 	if (rock_world) {
 		float hi = smoothstep(0.26, 0.74, macro);
 		float mare = smoothstep(0.40, 0.64, m2);
-		if (regolith_height_tone > 0.0) {
-			// Tone follows elevation (see the uniform note): low = dark mare,
+		if (mare_map_on || regolith_height_tone > 0.0) {
+			// Tone follows elevation (see the uniform notes): low = dark mare,
 			// high = bright highland, with the noise demoted to a light mottle.
-			float hn = clamp(h / regolith_height_tone, -1.0, 1.0) * 0.5 + 0.5;
+			float hn;
+			if (mare_map_on) {
+				vec2 muv = vec2(atan(dir.z, dir.x) / (2.0 * PI) + 0.5,
+					asin(clamp(dir.y, -1.0, 1.0)) / PI + 0.5);
+				muv.y = clamp(muv.y, 0.001, 0.999);   // don't sample across the pole
+				hn = texture(mare_map, muv).r;
+			} else {
+				hn = clamp(h / regolith_height_tone, -1.0, 1.0) * 0.5 + 0.5;
+			}
 			hi = mix(hi, smoothstep(0.30, 0.80, hn), 0.85);
 			mare = mix(mare, smoothstep(0.55, 0.18, hn), 0.85);
 		}
@@ -259,6 +279,7 @@ void fragment() {
 		col = mix(col, vec3(0.145, 0.145, 0.155), mare * 0.65);                       // dark mare
 		col = mix(col, vec3(0.83, 0.82, 0.80), smoothstep(0.82, 0.96, macro) * 0.45); // bright fresh
 		col *= 1.0 - 0.42 * smoothstep(0.16, 0.52, slope);                            // wall AO
+		col *= regolith_albedo;
 		rough = 0.96;
 	}
 
