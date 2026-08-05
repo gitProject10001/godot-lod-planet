@@ -25,6 +25,11 @@ extends Resource
 @export var crater_field_path: String = ""
 ## Grey airless-rock shading (no grass/forest/snow/sand biomes).
 @export var rocky_world: bool = false
+## Metres of relief spanning the dark-mare -> bright-highland tone ramp on a
+## rocky_world. 0 = tone from procedural noise only. Set it (≈ the body's relief
+## half-span) when relief is realistically shallow, so tone tracks elevation
+## instead of noise blotches out-shouting the craters.
+@export var regolith_height_tone: float = 0.0
 ## Tectonic relief: orogenic belts, ridged mountain ranges, rivers & lakes.
 ## Off for impact-dominated bodies (moons) so craters — not ranges — define
 ## the surface. The planet keeps this on.
@@ -114,6 +119,11 @@ static func make_moon2() -> PlanetConfig:
 	var c := make_moon()                     # same radius/gravity/LOD/toggles
 	c.terrain_seed = 6280                    # different detail-octave grain
 	c.crater_field_path = "res://data/moon2_field.res"
+	# The height map IS the surface: at realistic amplitude (~±10 m) the
+	# generator's synthetic continental swell at relief_scale 0.2 (~40 m) would
+	# drown it, and the map's own basins already supply the large-scale shape.
+	c.relief_scale = 0.03
+	c.regolith_height_tone = 11.0   # ≈ the baked field's half-span
 	return c
 
 

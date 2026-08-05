@@ -20,7 +20,14 @@ extends SceneTree
 const SRC := "res://assets/moon2_height.png"
 const OUT := "res://data/moon2_field.res"
 
-var amp := 260.0                  # full black->white span in metres (±130 m)
+## Full black->white span in metres. REALISTIC by construction: the source is a
+## real lunar map whose texel is ~10.6 km on the real Moon but only ~11 m on this
+## 1800 m sphere — horizontal is compressed ~965x (1737.4 km / 1.8 km). Scaling
+## the vertical by that SAME factor reproduces real lunar SLOPES exactly: the
+## Moon's ~19.9 km relief span / 965 = ~21 m. That puts max relief at ~0.58% of
+## radius, matching the real Moon's ~0.57% (a moon's silhouette is essentially a
+## circle — craters read through SHADING at grazing light, not a lumpy outline).
+var amp := 21.0
 var want_shot := false
 
 var _w := 0
@@ -69,8 +76,11 @@ func _init() -> void:
 			var l := _bilerp(float(x) + wx.get_noise_3dv(p) * 3.0,
 				float(y) + wy.get_noise_3dv(p) * 3.0)
 			var mod := 1.0 + am.get_noise_3dv(p) * 0.12
+			# Additive alteration is a FRACTION of amp, so it stays subordinate
+			# to the map at any amplitude (absolute metres would swamp a
+			# realistically-scaled field).
 			field[y * _w + x] = (l - 0.5) * amp * mod \
-				+ a1.get_noise_3dv(p) * 10.0 + a2.get_noise_3dv(p) * 3.0
+				+ a1.get_noise_3dv(p) * amp * 0.038 + a2.get_noise_3dv(p) * amp * 0.011
 	print("[moon2] field baked in %.1fs" % [(Time.get_ticks_msec() - t0) / 1000.0])
 
 	var lo := field[0]
@@ -80,11 +90,11 @@ func _init() -> void:
 		hi = maxf(hi, v)
 	print("[moon2] displacement range %.1f .. %.1f m" % [lo, hi])
 
-	# "Gardening" blur on the MAIN field (like the crater bake): single-texel
-	# extremes in the source map are ±130 m swings over one 11 m texel, which
-	# bilinear renders as NEEDLE spikes. Two 3x3 passes (~22 m low-pass) round
-	# them off while craters wider than a few texels survive.
-	field = _blurred(field, 2)
+	# Light "gardening" blur (like the crater bake). At realistic amplitude a
+	# single-texel extreme is only ~10 m over an 11 m texel (~40 deg — real
+	# terrain), so ONE 3x3 pass is enough to take the hard edge off without
+	# smoothing away genuine small craters.
+	field = _blurred(field, 1)
 	var lo2 := field[0]
 	var hi2 := field[0]
 	for v in field:

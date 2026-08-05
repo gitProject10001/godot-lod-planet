@@ -24,6 +24,13 @@ uniform float cloud_shadow_strength = 0.5;
 uniform float planet_radius = 6000.0;
 uniform float snow_base = 240.0;
 uniform bool rock_world = false;   // airless grey moon: no grass/snow/sand
+// Metres of relief that span the full dark-mare -> bright-highland tone ramp.
+// 0 = off (tone comes purely from procedural noise). Set it on a body whose
+// relief is REALISTICALLY shallow: on a real moon the dominant visual signal is
+// that tone tracks ELEVATION (low basins dark, high ground bright), and without
+// that coupling the macro noise out-shouts the subtle relief and the surface
+// reads as random blotches instead of craters and maria.
+uniform float regolith_height_tone = 0.0;
 uniform sampler3D macro_noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal : hint_normal, repeat_enable, filter_linear_mipmap;
 uniform sampler2D detail_normal2 : hint_normal, repeat_enable, filter_linear_mipmap;
@@ -240,8 +247,16 @@ void fragment() {
 	// ejecta, and slope-shadowed crater walls.
 	if (rock_world) {
 		float hi = smoothstep(0.26, 0.74, macro);
+		float mare = smoothstep(0.40, 0.64, m2);
+		if (regolith_height_tone > 0.0) {
+			// Tone follows elevation (see the uniform note): low = dark mare,
+			// high = bright highland, with the noise demoted to a light mottle.
+			float hn = clamp(h / regolith_height_tone, -1.0, 1.0) * 0.5 + 0.5;
+			hi = mix(hi, smoothstep(0.30, 0.80, hn), 0.85);
+			mare = mix(mare, smoothstep(0.55, 0.18, hn), 0.85);
+		}
 		col = mix(vec3(0.185, 0.185, 0.195), vec3(0.70, 0.69, 0.68), hi);
-		col = mix(col, vec3(0.145, 0.145, 0.155), smoothstep(0.40, 0.64, m2) * 0.65); // dark mare
+		col = mix(col, vec3(0.145, 0.145, 0.155), mare * 0.65);                       // dark mare
 		col = mix(col, vec3(0.83, 0.82, 0.80), smoothstep(0.82, 0.96, macro) * 0.45); // bright fresh
 		col *= 1.0 - 0.42 * smoothstep(0.16, 0.52, slope);                            // wall AO
 		rough = 0.96;

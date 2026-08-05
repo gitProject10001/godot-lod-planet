@@ -342,6 +342,7 @@ static func build_terrain_material(p_cfg: PlanetConfig, p_gen: TerrainGenerator)
 	terrain_material.set_shader_parameter("snow_base", cfg.max_mountain_height * 0.55)
 	terrain_material.set_shader_parameter("macro_noise", macro)
 	terrain_material.set_shader_parameter("rock_world", cfg.rocky_world)
+	terrain_material.set_shader_parameter("regolith_height_tone", cfg.regolith_height_tone)
 
 	# Metre-scale surface normal detail (rock striation / grass clumping).
 	var dn := NoiseTexture2D.new()
