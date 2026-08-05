@@ -99,8 +99,13 @@ func _init(cfg: PlanetConfig, use_patch: bool = true) -> void:
 
 	crater_strength = cfg.crater_strength
 	if crater_strength > 0.0:
-		if ResourceLoader.exists(CraterField.RUNTIME_PATH):
-			crater_field = ResourceLoader.load(CraterField.RUNTIME_PATH)
+		# Per-body field: a config can point at its own baked displacement
+		# (moon2 = height-map image bake); empty -> the shared crater bake.
+		var fpath := cfg.crater_field_path
+		if fpath.is_empty():
+			fpath = CraterField.RUNTIME_PATH
+		if ResourceLoader.exists(fpath):
+			crater_field = ResourceLoader.load(fpath)
 		else:
 			# No bake -> the old analytic cellular craters keep the moon usable.
 			_crater_bd = _make_cellular(s + 1300, 1.0 / 850.0, FastNoiseLite.RETURN_DISTANCE)

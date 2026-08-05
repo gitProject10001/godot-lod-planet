@@ -41,6 +41,7 @@ var vr_active := false
 var env_ref: Environment
 var capital_ship: Node3D = null
 var moon: Planet = null
+var moon2: Planet = null
 var gas_giant: Planet = null
 var sun_body: MeshInstance3D = null
 var _god_rays: GodRaysEffect = null   # screen-space crepuscular rays (compositor)
@@ -108,10 +109,13 @@ func _ready() -> void:
 	_spawn_capital_ship()
 	_spawn_dock()                 # hub at the capital ship (sets ship.beacon_ref)
 	_spawn_moon()
+	_spawn_moon2()
 	_spawn_gas_giant()
 	var grav_bodies: Array = [planet]
 	if moon != null:
 		grav_bodies.append(moon)
+	if moon2 != null:
+		grav_bodies.append(moon2)
 	if gas_giant != null:
 		grav_bodies.append(gas_giant)
 	ship.bodies = grav_bodies
@@ -672,6 +676,21 @@ func _spawn_moon() -> void:
 	moon.set_focus(cam)
 
 
+## A SECOND moon (~86 km out, other side of the sky): same dimensions as the
+## first, but its terrain comes from a baked height-map image (moon2_field.res
+## via tools/bake_moon2_field.gd) instead of the procedural crater bake.
+func _spawn_moon2() -> void:
+	if DevProbe.is_disabled("moon2"):
+		return
+	moon2 = Planet.new(PlanetConfig.make_moon2())
+	moon2.name = "Moon2"
+	universe.add_child(moon2)
+	var side := _spawn_dir.cross(Vector3.UP).normalized()
+	var dir := (side * 0.3 - _spawn_dir * 0.9).normalized()
+	moon2.global_position = planet.global_position + dir * (planet.cfg.radius + 80000.0)
+	moon2.set_focus(cam)
+
+
 ## A Saturn-like gas giant parked far out (~300 km, reach it with the space
 ## drive). Fly INTO its deep banded storm clouds down to the solid nucleus; an
 ## asteroid ring circles it (built in Planet when ring_inner/outer are set).
@@ -775,6 +794,23 @@ func _setup_probe(probe: String) -> void:
 				var mup := (term + Vector3.UP * 0.2).normalized()
 				var mh := moon.gen.height_at(mup)
 				var cam0 := mrel + mup * (moon.cfg.radius + mh + 520.0)
+				_freeze_at(cam0, (-mup + sdir * 0.18).normalized(), sdir)
+		"moon2":
+			if moon2 != null:
+				var mrel := moon2.global_position - planet.global_position
+				var sdir := sun.global_transform.basis.z
+				var msd := sdir.cross(Vector3.UP).normalized()
+				var camrel := mrel + sdir * (moon2.cfg.radius + 1400.0) + msd * 1700.0
+				_freeze_at(camrel, (mrel - camrel).normalized(), Vector3.UP)
+		"moon2surf":
+			if moon2 != null:
+				# Top-down near the terminator: grazing sun -> long relief shadows.
+				var mrel := moon2.global_position - planet.global_position
+				var sdir := sun.global_transform.basis.z
+				var term := sdir.cross(Vector3.UP).normalized()
+				var mup := (term + Vector3.UP * 0.2).normalized()
+				var mh := moon2.gen.height_at(mup)
+				var cam0 := mrel + mup * (moon2.cfg.radius + mh + 520.0)
 				_freeze_at(cam0, (-mup + sdir * 0.18).normalized(), sdir)
 		"capitalship":
 			if capital_ship != null:

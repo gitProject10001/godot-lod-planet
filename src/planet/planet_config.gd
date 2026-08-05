@@ -19,6 +19,10 @@ extends Resource
 @export var has_scatter: bool = true
 ## Impact craters (bowl + raised rim), 0 = none. Moons crank this up.
 @export var crater_strength: float = 0.0
+## Baked global displacement field (equirect CraterField .res) for this body.
+## Empty -> the default crater bake (CraterField.RUNTIME_PATH). Lets a second
+## moon load a DIFFERENT field (e.g. one baked from a height-map image).
+@export var crater_field_path: String = ""
 ## Grey airless-rock shading (no grass/forest/snow/sand biomes).
 @export var rocky_world: bool = false
 ## Tectonic relief: orogenic belts, ridged mountain ranges, rivers & lakes.
@@ -100,6 +104,16 @@ static func make_moon() -> PlanetConfig:
 	c.tectonic = false       # impact-dominated: no mountain ranges or rivers
 	c.relief_scale = 0.2     # gentle regional undulation so the body reads round
 	c.cloud_layers = []
+	return c
+
+
+## A SECOND moon, same dimensions as the first, but its surface displacement
+## comes from a baked HEIGHT-MAP IMAGE (assets/moon2_height.png -> equirect
+## field via tools/bake_moon2_field.gd) instead of the procedural crater bake.
+static func make_moon2() -> PlanetConfig:
+	var c := make_moon()                     # same radius/gravity/LOD/toggles
+	c.terrain_seed = 6280                    # different detail-octave grain
+	c.crater_field_path = "res://data/moon2_field.res"
 	return c
 
 
